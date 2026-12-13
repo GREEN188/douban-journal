@@ -88,6 +88,8 @@ main>.section+details>summary{background:transparent;--highlight:#ffe7ad}
 .row b{flex:1 1 110px}
 .editor>summary{display:inline-flex;gap:4px;min-height:32px;color:#225d83;font-size:13px}
 .editor>summary img{margin:0;width:14px}
+.editor>summary.mark{padding:5px 9px;min-height:36px;border:1px solid #a8becb;border-radius:4px;gap:6px}
+.editor>summary.mark img{transform:none}
 .editor textarea{width:100%;resize:vertical;min-height:85px}
 .editor[open]{grid-column:1/-1}
 .pick:has(.editor[open]){display:block}

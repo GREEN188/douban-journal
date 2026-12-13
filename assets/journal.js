@@ -70,15 +70,22 @@ for(const r of rows){
     }
   }catch{/* Browsing still works without storage. */}
 }
+const markLabels={book:'标为已读',movie:'标为已看',music:'标为已听'};
 function editor(row){
-  const node=fold(row.status==='collect'?'评分与随笔':'标为'+labels[row.kind][1],'',false);
+  const done=row.status==='collect';
+  const node=fold(done?'编辑评价':markLabels[row.kind],'',false);
   node.className='editor';
+  if(!done){
+    node.firstChild.className='mark';
+    node.firstChild.replaceChildren(icon('check'),el('strong','',markLabels[row.kind]));
+  }
   node.ontoggle=()=>{
     if(!node.open)return;
     const now=new Date();
     const date=el('input','');
     date.type='date';
-    date.value=row.status==='collect'?row.date:new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+    date.value=done?(row.date.length===10?row.date:''):new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+    date.ariaLabel='完成日期';
     let stars=row.stars;
     const rating=select('我的评分',Array.from({length:6},(_,n)=>[String(n),n?'★'.repeat(n):'未评分']),String(stars),value=>stars=Number(value));
     const note=el('textarea','');
@@ -87,7 +94,7 @@ function editor(row){
     note.value=stored.get(row.key)?.note||'';
     const msg=tag('只保存在当前浏览器，不同步到豆瓣。');
     const save=reset=>{
-      const edit={status:'collect',stars,note:note.value,date:date.value||((row.status==='collect'&&row.date.length<10)?row.date:'')};
+      const edit={status:'collect',stars,note:note.value,date:date.value||((done&&row.date.length<10)?row.date:'')};
       try{
         if(reset)localStorage.removeItem(storageID+row.key);
         else localStorage.setItem(storageID+row.key,JSON.stringify(edit));
