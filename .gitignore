@@ -1,0 +1,16 @@
+# Deny by default, including exported collections, HTML/PDF and private media.
+*
+!/.gitignore
+!/README.md
+!/SKILL.md
+!/agents/
+!/agents/openai.yaml
+!/scripts/
+!/scripts/build.py
+!/assets/
+!/assets/journal.css
+!/assets/journal.js
+!/assets/icons.json
+!/assets/LUCIDE-LICENSE
+!/tests/
+!/tests/test_build.py
