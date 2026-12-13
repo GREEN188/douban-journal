@@ -1,4 +1,4 @@
 interface:
   display_name: "豆瓣手账"
-  short_description: "从自己的豆瓣收藏生成离线交互手账和可打印的数字海报"
-  default_prompt: "请用 $douban-journal 为我生成豆瓣手账。先说明数据来源和存放位置，不公开个人数据。"
+  short_description: "从自己的豆瓣收藏生成私人年度报告、社交分享海报和离线交互手账"
+  default_prompt: "请用 $douban-journal 为我生成年度报告和只含数字的分享海报。先说明数据来源和存放位置，不公开个人数据。"

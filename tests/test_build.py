@@ -57,6 +57,31 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(len({r["key"] for r in rows}), len(rows))
         self.assertFalse(any("cover" in r for r in rows))
 
+    def test_annual_limits_fields_and_escapes_html(self):
+        title = "A</script><script>bad()</script>"
+        item = build.normalize(dict(title=title, status="collect", date="2023-05-10",
+                                    author="PrivateAuthor", id="54321", comment="MyComment"), "book")
+        item["cover"] = "PrivateImage"
+        wish = build.normalize(dict(title="MyWish", status="wish", date="2024"), "book")
+        undated = build.normalize(dict(title="NoDate", status="collect"), "book")
+        page = build.annual([item, wish, undated], ["book"], [], False)
+        self.assertEqual(page.count("</script>"), 1)
+        data = json.JSONDecoder().raw_decode(page.split("const report=", 1)[1])[0]
+        self.assertEqual(data["unknown"], 1)
+        self.assertEqual(data["years"], [2023])
+        self.assertEqual(data["items"], [dict(title=title, kind="book", tags=[], stars=0, date="2023-05-10")])
+        for value in ("MyWish", "NoDate", "MyComment", "PrivateAuthor", "PrivateImage"):
+            self.assertNotIn(value, page)
+
+    def test_annual_year_selection(self):
+        rows = build.demo()
+        self.assertIn('"initial":2024', build.annual(rows, list(build.KINDS), [], True, 2024))
+        with self.assertRaisesRegex(ValueError, "所选年份"):
+            build.annual(rows, list(build.KINDS), [], True, 2019)
+        page = build.annual([], ["movie"], [], False)
+        self.assertIn("没有带年份", page)
+        self.assertNotIn("<script>", page)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -105,12 +105,21 @@ def demo():
     for k, kind in enumerate(KINDS):
         genres = (("航海", "推理", "城市", "漫画"), ("城市", "航海", "动画", "推理"),
                   ("器乐", "爵士", "民谣", "电子"))[k]
-        for i, n in enumerate(((3, 8, 5, 12, 9, 16), (7, 5, 13, 4, 14, 11), (2, 6, 3, 7, 4, 8))[k]):
+        months = ((3, 2, 4, 1, 5, 3, 4, 6, 2, 3, 4, 2),
+                  (5, 7, 3, 4, 2, 6, 8, 5, 4, 7, 6, 3),
+                  (1, 4, 2, 3, 2, 1, 4, 3, 1, 2, 3, 2))[k]
+        titles = (("纸页上的港湾", "雨落在第七码头", "玻璃风向标"),
+                  ("等海风来信", "胶片里的夏日", "晚班渡轮"),
+                  ("蓝色候车室", "小岛的晨雾", "云层来信"))[k]
+        for i, n in enumerate(((3, 8, 5, 12, 32), (7, 5, 13, 4, 49), (2, 6, 3, 7, 24))[k]+(sum(months),)):
+            dates = [m for m, size in enumerate(months, 1) for _ in range(size)]
             for j in range(n):
-                tag = genres[(j+k+i) % 4]
-                rows.append(normalize(dict(title=("晴屿笔记", "长街放映室", "小港录音带")[k]+f" {i+1}.{j+1}",
-                                           date=f"{2020+i}-{12-j%12:02d}-{20-j:02d}",
-                                           tags=[tag], rating=3+(i+j)%3, status="collect"), kind))
+                tag = genres[(0, 1, 2, 0, 3, 1, 0)[(j+k+i) % 7]]
+                recent = i == 5 and n-j <= 3
+                title = titles[n-j-1] if recent else ("晴屿笔记", "长街放映室", "小港录音带")[k]+f" {i+1}.{j+1}"
+                month = dates[j] if i == 5 else 12-j%12
+                rows.append(normalize(dict(title=title, date=f"{2020+i}-{month:02d}-{26-(n-j)%21:02d}",
+                                           tags=[tag], rating=5 if recent else (2,4,3,5,4,3,4)[j%7], status="collect"), kind))
         for j in range(9):
             rows.append(normalize(dict(title=("云上的邮局", "灯塔的第七夜", "雨天的铜管")[k]+f" {j+1}",
                                        tags=[genres[j%4]], status="wish"), kind))
@@ -172,8 +181,10 @@ def collect(args):
         assets(args.covers, rows.values())
     return list(rows.values()), kinds, warnings
 
-def document(title, body, script=""):
+def document(title, body, script="", extra_css=""):
     css = (ASSETS / "journal.css").read_text(encoding="utf-8")
+    if extra_css:
+        css += "\n" + (ASSETS / extra_css).read_text(encoding="utf-8")
     policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
     if script:
         digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
@@ -201,6 +212,27 @@ def aggregate(rows, kinds):
     # This is the only input to poster(). Never include titles, tags, IDs or text fields.
     return {kind:Counter(int(r["date"][:4]) if r["date"] else 0 for r in rows
                          if r["kind"] == kind and r["status"] == "collect") for kind in kinds}
+
+
+def annual(rows, kinds, uncertain, is_demo, year=None):
+    # Only dated completions belong in the private retrospective. No keys, covers or wish lists.
+    completed = [r for r in rows if r["status"] == "collect"]
+    items = [{k:r[k] for k in ("kind", "date", "title", "tags", "stars")} for r in completed if r["date"]]
+    years = sorted({int(item["date"][:4]) for item in items}, reverse=True)
+    if year is not None and year not in years:
+        raise ValueError("所选年份没有带日期的已完成记录。可用年份：" + (", ".join(map(str, years)) or "无"))
+    if not years:
+        return document("年度报告", '<main><h1>年度报告</h1><p>没有带年份的已完成记录，暂时无法生成年度报告和海报。</p></main>')
+    icons = json.loads((ASSETS / "icons.json").read_text(encoding="utf-8"))
+    payload = dict(items=items, years=years, initial=year or years[0], kinds=kinds, labels=KINDS,
+                   unknown=len(completed)-len(items), partial=uncertain, demo=is_demo,
+                   icons={k:base64.b64encode(icons[k].encode()).decode() for k in
+                          ("printer","download","book-open","film","music-2","chevron-down")})
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
+    js = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("ticket.js","annual.js"))
+    return document("书影音年度报告 · 私人版",
+                    '<main id="annual"></main><noscript>请使用支持 JavaScript 的浏览器打开。</noscript>',
+                    "'use strict';\nconst report="+data+";\n"+js, "annual.css")
 
 
 def poster(counts, incomplete, is_demo):
@@ -238,13 +270,15 @@ def main():
     for key in ("books","movies","music","candidates","covers"):
         parser.add_argument("--"+key, type=Path)
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--year", type=int, help="年度报告及海报初始年份，默认为最近有完成记录的一年")
     parser.add_argument("--out", type=Path, default=Path.home()/".douban-journal"/dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
     args = parser.parse_args()
     os.umask(0o077)
     rows, kinds, uncertain = collect(args)
-    output = output_folder(args.out)
     files = {"private.html":personal(rows,kinds,uncertain,args.demo),
+             "annual.html":annual(rows,kinds,uncertain,args.demo,args.year),
              "summary.html":poster(aggregate(rows,kinds),bool(uncertain),args.demo)}
+    output = output_folder(args.out)
     if any((output/name).exists() for name in files):
         raise ValueError("目标已有报告，请使用新目录")
     for name, content in files.items():
