@@ -7,6 +7,7 @@
 !/agents/openai.yaml
 !/scripts/
 !/scripts/build.py
+!/scripts/start.py
 !/assets/
 !/assets/journal.css
 !/assets/journal.js
@@ -20,3 +21,4 @@
 !/assets/LUCIDE-LICENSE
 !/tests/
 !/tests/test_build.py
+!/tests/test_start.py

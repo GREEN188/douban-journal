@@ -8,45 +8,35 @@
 
 ## 新手教程
 
-用电脑打开 [Codex 桌面应用](https://developers.openai.com/codex/app/)，新建对话，选择在本机工作。如果提示选择文件夹，新建一个空文件夹「豆瓣手账」并打开。**下面两段话发到 Codex 的对话框，不是发在 GitHub 评论区。**
+**装好后只需对助手说「生成我的豆瓣手账」，然后在弹出的豆瓣官网窗口登录。** 不用复制主页、自己导出文件、敲命令或回来回复「已登录」。
 
-### 第一步：先试用，不用登录豆瓣
+### 第一次用？复制这一段
 
-复制下面这段话，粘贴到 Codex，发送：
+在电脑上打开 [Codex 桌面应用](https://developers.openai.com/codex/app/)，新建本机对话。如果需要选文件夹，可以新建一个空文件夹「豆瓣手账」。把下面这段话发到 **Codex 对话框**，不是 GitHub 评论区：
 
 ```text
-请用 $skill-installer 安装这个 Skill：
+请用 $skill-installer 安装豆瓣手账：
 https://github.com/GREEN188/douban-journal
-技能在仓库根目录，名称为 douban-journal。
-请检查电脑上有没有 Python 3.9 或更高版本。
-先用内置虚构数据演示，不登录豆瓣，不读取个人记录。
-生成后请帮我打开 annual.html。需要我操作时，一次只教我一步。
+Skill 在仓库根目录，名称是 douban-journal。
+装好后请按 SKILL.md 的自动模式生成我的豆瓣手账。
+先帮我检查环境，缺少工具时征得我同意再安装。
+我在豆瓣官网登录，之后请自动整理读过、想读、看过、想看，
+在本机生成并打开报告。不要上传，不要在聊天中显示原始记录。
 ```
 
-看到「**虚构演示数据**」和每月柱状图，就说明演示成功了。只想体验的话，到这里就可以了。
+第一次可能需要确认安装、允许打开浏览器或重启 Codex。重启后直接说「请用 $douban-journal 生成我的豆瓣手账」。只想先看效果，可以改说「只用虚构数据演示，不登录豆瓣」。
 
-### 第二步：换成自己的记录
+### 登录后不用再操作
 
-回到 Codex，发送第二段：
+1. 在新打开的窗口确认地址是 `accounts.douban.com`，自己登录豆瓣。**不要向助手发送密码、验证码、Cookie 或登录截图。**
+2. 保留窗口，工具会自己翻页。记录多时需要几分钟，期间别切换账号。若豆瓣要求验证，请本人按官网提示操作；遇到限流或无法核对的缺页，工具会停止，不会绕过验证。
+3. 读取结束，临时窗口关闭，默认浏览器打开「我的豆瓣手账」。点页头「年度报告」即可选年份、打印或制作分享海报。只做一种时，说「只做我的读书手账」或「只做我的观影手账」即可。
 
-```text
-请用 $douban-journal 生成我的豆瓣手账和年度报告。
-范围是读过、想读、看过和想看。
-先问我有没有导出文件。没有的话，请说明 douban-cli 的权限，
-经我同意后再安装，并一步步教我自己登录和核对账号。
-只导出记录，不修改豆瓣。
-只在本机生成，不上传，不在聊天里显示原始记录。海报先只放数字。
-完成后请打开报告，并告诉我文件夹在哪里。
-```
+自动模式（试用版）通过 [Playwright 的独立浏览器环境](https://playwright.dev/python/docs/browser-contexts) 访问豆瓣网页。不会复用日常浏览器的登录、保存登录凭据或另存原始清单。每次生成都需要在新窗口登录。**可能读到仅自己可见的作品**，请只在自己的电脑上使用。网站改版、网络或访问限制可能影响读取。
 
-- **已有导出文件**：告诉助手本机文件的位置，不用再登录，也不用把文件传到聊天里。只做书或电影也可以。音乐仅支持导入本地收藏记录。
-- **没有导出文件**：先看 [douban-cli 登录说明](https://github.com/Marvae/douban-cli/blob/main/docs/account.md)。这是第三方工具，会读取浏览器中的豆瓣登录状态并保存在本机，权限不只限于读取。确认信任后，在浏览器登录豆瓣，再按助手指引，**自己在电脑终端**依次运行 `douban login` 和 `douban whoami`。确认是自己的账号、导出对象无误后，回复助手「已确认，请继续」即可。
+### 查看手账，保存海报
 
-**不要发送密码、验证码、Cookie 或登录截图。** 不愿授权第三方工具时，选择本地文件导入或只试用演示。
-
-### 第三步：打开手账，保存海报
-
-在生成的文件夹里双击文件，用浏览器打开：
+如果没有自动打开，可点助手返回的本机链接。请把同次生成的文件放在同一文件夹，方便来回切换：
 
 | 我想做什么 | 打开哪个文件 | 接下来怎么做 |
 | --- | --- | --- |
@@ -60,7 +50,9 @@ https://github.com/GREEN188/douban-journal
 ### 常见问题
 
 - **我只有手机，能做吗？** 可以先看下方示例。按这份教程生成手账需要电脑，导出的海报可以发到手机上。
-- **提示找不到 Skill？** 安装后重新打开 Codex，再发第二段。如果下载失败，可以[下载 ZIP](https://github.com/GREEN188/douban-journal/archive/refs/heads/main.zip)，解压后告诉助手：「请从我指定的这个文件夹安装 douban-journal，找到 SKILL.md 后先做演示。」参见 [Codex 的 Skill 安装说明](https://developers.openai.com/codex/skills/)。
+- **提示找不到 Skill？** 安装后重新打开 Codex，再说「生成我的豆瓣手账」。如果下载失败，可以[下载 ZIP](https://github.com/GREEN188/douban-journal/archive/refs/heads/main.zip)，解压后告诉助手：「请从我指定的这个文件夹安装 douban-journal，找到 SKILL.md 后先做演示。」参见 [Codex 的 Skill 安装说明](https://developers.openai.com/codex/skills/)。
+- **没有弹出窗口？** 确认正在电脑本机使用助手，而非远程服务器。让助手检查是否是含 `scripts/start.py` 的新版、浏览器及运行环境是否可用。登录等待上限为 5 分钟。
+- **已经有导出文件？** 告诉助手本机文件的位置即可，不必再登录。音乐仅支持本地收藏记录。如果明确选择 [douban-cli](https://github.com/Marvae/douban-cli/blob/main/docs/account.md) 导出，需自行登录并核对账号；它会在本机缓存会话，和上面的自动模式不同。
 - **生成后找不到文件？** 发给助手：「请打开刚才生成报告的文件夹，指给我看 annual.html 在哪里。」
 - **年报没有数据？** 先看手账里有没有带年份的已完成记录。只有想读、想看或没有年份的记录，无法生成年度图表。
 
@@ -84,7 +76,18 @@ https://github.com/GREEN188/douban-journal
 
 ## 不用 Agent 也可以
 
-Python 3.9+，生成器无第三方依赖。在本仓库目录执行：
+自动模式需要有桌面的电脑、Python 3.10+、[Playwright](https://playwright.dev/python/docs/browsers) 和 Chrome、Edge 或 Playwright Chromium。可在已激活的独立虚拟环境中执行：
+
+```sh
+python -m pip install playwright
+# 没有 Chrome 和 Edge 时才需要下一行
+python -m playwright install chromium
+python -B scripts/start.py
+```
+
+可加 `--only book` 或 `--only movie`。只读当前账号的已完成和想读/想看清单，每份最多 200 页。若网页没有提供总数，会标注「覆盖未核实」；不把没有日期、标签的作品自动补齐。
+
+本地导入和演示仍只需 Python 3.9+ 标准库。在本仓库目录执行：
 
 ```sh
 python3 -B scripts/build.py --demo --year 2025

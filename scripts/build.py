@@ -265,26 +265,30 @@ def output_folder(path):
     return path
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("books","movies","music","candidates","covers"):
-        parser.add_argument("--"+key, type=Path)
-    parser.add_argument("--demo", action="store_true")
-    parser.add_argument("--year", type=int, help="年度报告及海报初始年份，默认为最近有完成记录的一年")
-    parser.add_argument("--out", type=Path, default=Path.home()/".douban-journal"/dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
-    args = parser.parse_args()
-    os.umask(0o077)
-    rows, kinds, uncertain = collect(args)
-    files = {"private.html":personal(rows,kinds,uncertain,args.demo),
-             "annual.html":annual(rows,kinds,uncertain,args.demo,args.year),
-             "summary.html":poster(aggregate(rows,kinds),bool(uncertain),args.demo)}
-    output = output_folder(args.out)
+def save_reports(rows, kinds, uncertain, *, out=None, is_demo=False, year=None):
+    files = {"private.html":personal(rows,kinds,uncertain,is_demo),
+             "annual.html":annual(rows,kinds,uncertain,is_demo,year),
+             "summary.html":poster(aggregate(rows,kinds),bool(uncertain),is_demo)}
+    output = output_folder(out or Path.home()/".douban-journal"/dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
     if any((output/name).exists() for name in files):
         raise ValueError("目标已有报告，请使用新目录")
     for name, content in files.items():
         with (output/name).open("x",encoding="utf-8",newline="\n") as stream:
             stream.write(content)
         print(output/name)
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("books","movies","music","candidates","covers"):
+        parser.add_argument("--"+key, type=Path)
+    parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--year", type=int, help="年度报告及海报初始年份，默认为最近有完成记录的一年")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    os.umask(0o077)
+    save_reports(*collect(args), out=args.out, is_demo=args.demo, year=args.year)
 
 
 if __name__ == "__main__":

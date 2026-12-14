@@ -276,8 +276,13 @@ function render(){
 }
 document.documentElement.style.setProperty('--n',kinds.length);
 document.body.className='k'+kinds.length;
+const shortcuts=box('actions',button('作品索引',()=>openIndex(kinds[0],''),'primary','search'));
+if(data.rows.some(r=>r.status==='collect'&&r.date)){
+  const annual=el('a','report-link','年度报告');
+  annual.href='annual.html';shortcuts.prepend(annual);
+}
 const mast=el('header','',el('h1','',kinds.length===3?'书影音手账':'我的豆瓣手账'),
-  el('em','',data.demo?'Fictional demo':'My journal'),button('作品索引',()=>openIndex(kinds[0],''),'primary','search'));
+  el('em','',data.demo?'Fictional demo':'My journal'),shortcuts);
 years.firstChild.querySelector('small').append(...kinds.map(k=>el('span',k,labels[k][1])));
 years.append(timeline);taste.append(topics);filters.append(controls);tonight.append(filters,recommend);
 marks.append(reviews);last.append(recent);

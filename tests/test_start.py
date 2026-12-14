@@ -1,0 +1,153 @@
+"""Synthetic pages only: no accounts, browser profiles or live traffic."""
+from contextlib import redirect_stdout
+import io
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import start
+
+OWNER = "fictional-reader"
+PROFILE = start.HOME + f"people/{OWNER}/"
+BOOK = "https://book.douban.com/"
+LIST = BOOK + f"people/{OWNER}/collect/"
+
+
+def sample(**changes):
+    snapshot = dict(range="1-1 / 1", count="", next="", signed=True, blocked=False,
+                    mine=PROFILE, empty=False, items=[
+                        dict(url=BOOK+"subject/12/", title="纸船", date="2025-01-02", rating="4")])
+    snapshot.update(changes)
+    return snapshot
+
+
+@patch("start.time.sleep", return_value=None)
+class AutoTests(unittest.TestCase):
+    def read(self, *pages):
+        page = Mock()
+        page.goto.side_effect = lambda url, **kw: setattr(page, "url", url) or Mock(ok=True)
+        page.evaluate.side_effect = pages
+        return start.read_list(page, OWNER, "book", "collect", set())
+
+    def test_all_pages_reach_the_report(self, _):
+        first = sample(range="1-1 / 2", next=LIST+"?start=1")
+        last = sample(range="2-2 / 2", items=[dict(url=BOOK+"subject/23/", title="云上的邮局", date="2024-05-02")])
+        rows, checked = self.read(first, last)
+        self.assertTrue(checked)
+        self.assertEqual(start.build.aggregate(rows, ["book"]), {"book": {2024: 1, 2025: 1}})
+        self.assertIn("云上的邮局", start.build.annual(rows, ["book"], [], False))
+
+    def test_no_silent_truncation(self, _):
+        for page in [sample(range="1-1 / 2"), sample(count="2"), sample(range="2-2 / 2"),
+                     sample(signed=False), sample(blocked=True), sample(mine=PROFILE+"other"),
+                     sample(items=[], range=""), sample(next=LIST+"?start=1"),
+                     sample(range="1-1 / 2", next="https://example.invalid/?start=1"),
+                     sample(range="1-1 / 2", next=LIST+"?start=2")]:
+            with self.subTest(page=page), self.assertRaises(start.Stopped):
+                self.read(page)
+        with self.assertRaises(start.Stopped):
+            self.read(sample(range="1-1 / 2", next=LIST+"?start=1"), sample(range="2-2 / 2"))
+
+    def test_empty_or_unverified(self, _):
+        self.assertEqual(self.read(sample(items=[], range="0-0 / 0")), ([], True))
+        self.assertEqual(self.read(sample(items=[], range="", empty=True)), ([], True))
+        self.assertFalse(self.read(sample(range=""))[1])
+
+    def test_profile_only_from_douban(self, _):
+        self.assertEqual(start.profile(PROFILE), OWNER)
+        for url in [PROFILE.replace("www.", "fake."), PROFILE.replace("https:", "http:"),
+                    PROFILE+"other", PROFILE.replace(OWNER, ".."), PROFILE.replace(OWNER, "%2F")]:
+            self.assertIsNone(start.profile(url))
+
+    def test_switch_or_expired_login(self, _):
+        page = Mock()
+        page.url = start.LOGIN
+        with self.assertRaises(start.Stopped):
+            start.collect(page, ["book"])
+        page.evaluate.assert_not_called()
+        with patch.object(start, "identify", side_effect=[OWNER, "other"]), \
+                patch.object(start, "read_list", return_value=([{}], True)), self.assertRaises(start.Stopped):
+            start.collect(page, ["movie"])
+
+    def test_failure_never_opens_or_writes(self, _):
+        with patch.object(sys, "argv", ["start.py"]), \
+                patch.object(start, "from_browser", side_effect=start.Stopped), \
+                patch.object(start.build, "save_reports") as save, patch.object(start.webbrowser, "open") as op:
+            with self.assertRaises(start.Stopped):
+                start.main()
+            save.assert_not_called()
+            op.assert_not_called()
+
+
+@unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
+class BrowserTests(unittest.TestCase):
+    def test_from_login_to_reports(self):
+        from playwright.sync_api import sync_playwright
+
+        def serve(route):
+            url = route.request.url
+            if url == start.LOGIN:
+                return route.fulfill(content_type="text/html", body='<script>setTimeout(()=>location.replace("' + PROFILE + '"), 50)</script>')
+            if url == start.MINE:
+                return route.fulfill(content_type="text/html", body=f'<a class="lnk-mine" href="{PROFILE}">Mock name</a>')
+            if url == PROFILE:
+                return route.fulfill(content_type="text/html", body="Mock profile")
+            parts = urlsplit(url)
+            if parts.hostname not in ("book.douban.com", "movie.douban.com"):
+                return route.abort()
+            book = parts.hostname == "book.douban.com"
+            wish = parts.path.endswith("/wish/")
+            second = parse_qs(parts.query)["start"] == ["1"]
+            header = f'<meta charset="utf-8"><a class="lnk-mine" href="{PROFILE}">Mock name</a>'
+            if wish and not book:
+                body = '<span class="subject-num">0-0 / 0</span>'
+            else:
+                number = 3 if wish else 2 if second else 1
+                path = f"subject/{number}/"
+                link = f'<a href="/{path}?from=list"><em>晴屿笔记 {number}</em></a>'
+                details = ('<span class="rating5-t"></span><span class="date">2025-04-15 读过</span>'
+                           '<span class="tags">标签: 航海 漫画</span><p class="comment">PrivateReview</p>')
+                total = 2 if book and not wish else 1
+                pos = 2 if second else 1
+                body = f'<span class="subject-num">{pos}-{pos} / {total}</span>'
+                if book:
+                    body += f'<li class="subject-item"><h2>{link}</h2>{details}</li>'
+                else:
+                    body += f'<div class="grid-view"><div class="item"><p class="title">{link}</p>{details}</div></div>'
+                if total > pos:
+                    body += '<span class="next"><a href="?start=1">后页</a></span>'
+            route.fulfill(content_type="text/html", body=header+body)
+
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            context = browser.new_context(service_workers="block")
+            context.set_offline(True)
+            context.route("**/*", serve)
+            page = context.new_page()
+            output = Path(tmp)/"out"
+            log = io.StringIO()
+            with patch.object(sys, "argv", ["start.py"]), patch("start.time.sleep"), \
+                    patch.object(start, "from_browser", side_effect=lambda kinds: start.collect(page, kinds)), \
+                    patch.object(start.build, "output_folder", return_value=output), \
+                    patch.object(start.webbrowser, "open") as op, redirect_stdout(log):
+                output.mkdir()
+                start.main()
+                op.assert_called_once_with((output/"private.html").as_uri())
+            self.assertEqual({p.name for p in output.iterdir()}, {"private.html", "annual.html", "summary.html"})
+            report = (output/"private.html").read_text(encoding="utf-8")
+            self.assertEqual(report.count('"status":"collect"'), 3)
+            self.assertEqual(report.count('"status":"wish"'), 1)
+            self.assertIn('"tags":["航海","漫画"]', report)
+            self.assertIn('"stars":5', report)
+            self.assertNotIn("晴屿笔记", log.getvalue())
+            self.assertNotIn("晴屿笔记 3", (output/"annual.html").read_text(encoding="utf-8"))
+            for secret in (OWNER, "PrivateReview", "Mock name"):
+                self.assertNotIn(secret, log.getvalue()+"".join(p.read_text(encoding="utf-8") for p in output.iterdir()))
+            context.close()
+            browser.close()

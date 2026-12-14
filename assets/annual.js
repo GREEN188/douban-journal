@@ -44,7 +44,9 @@ const reportView=div('report-view');
 const social=node('section','studio');
 social.id='social';
 const jump=action('制作分享海报','download',()=>social.scrollIntoView(),'primary');
-const topbar=div('report-bar',small(demo?'虚构演示数据 · 私人年度报告':'豆瓣手账 · 私人年度报告'),yearMenu,
+const journalLink=node('a','report-link','手账总览');
+journalLink.href='private.html';
+const topbar=div('report-bar',node('small','',journalLink,demo?' · 虚构演示数据 · 私人年度报告':' · 私人年度报告'),yearMenu,
   action('打印年报','printer',()=>window.print()),jump);
 main.append(topbar,reportView,social);
 function frequency(rows) {
