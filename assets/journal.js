@@ -293,6 +293,33 @@ function drawPicks(){
     select('题材',[['','全部题材'],...genreNames(rows).map(t=>[t,t])],topic,v=>{topic=v;offset=0;drawTopics();drawPicks()}));
   recommend.replaceChildren(bar,shelf);
 }
+const dual=fold('书影双拼','Double feature');
+const pairStory=box('pair-story'),pairArt=box('pair-art'),counter=tag('');
+const pairItems=data.pairs.map(p=>({...p,book:db.find(r=>r.key===p.book),movie:db.find(r=>r.key===p.movie)}))
+  .filter(p=>p.book?.kind==='book'&&p.movie?.kind==='movie');
+let pairIndex=0;
+function turn(label,step,glyph){
+  const b=button('',()=>{
+    pairIndex=(pairIndex+step+pairItems.length)%pairItems.length;
+    drawPair();
+  },'text',glyph);
+  b.title=b.ariaLabel=label;
+  return b;
+}
+const pager=box('pair-pager',turn('上一组书影',-1,'chevron-left'),counter,turn('下一组书影',1,'chevron-right'));
+pager.hidden=pairItems.length<2;
+pairStory.setAttribute('aria-live','polite');
+dual.append(box('pair',box('pair-copy',pager,pairStory),pairArt));
+function drawPair(){
+  const pair=pairItems[pairIndex];
+  if(!pair)return;
+  const pad=n=>String(n).padStart(2,'0');
+  counter.textContent=pad(pairIndex+1)+' / '+pad(pairItems.length);
+  pairStory.replaceChildren(tag(pair.theme),el('h3','',pair.title),el('p','',pair.note));
+  pairArt.replaceChildren(...[pair.book,pair.movie].map(r=>el('article',r.kind,
+    coverFor(r),tag(labels[r.kind][0]+' · '+nameOf(r)+(r.stars?' · ★ '+r.stars:'')),
+    el('h3','',r.title),editor(r))));
+}
 function showLibrary(reset=true){
   if(library.hidden)backY=scrollY;
   journal.hidden=true;library.hidden=false;
@@ -331,7 +358,7 @@ function render(){
     const b=button(labels[k][i+1],()=>openIndex(k,s),k+' '+s);
     b.append(icon('arrow-up-right'),box('amount',el('strong','',sum(db,k,s).toLocaleString()),labels[k][4]));return b;
   })));
-  drawChart();drawTopics();drawPicks();
+  drawChart();drawTopics();drawPicks();drawPair();
   recent.replaceChildren(list(completed.slice(0,12)));
   reviews.replaceChildren(...kinds.map(k=>{
     const rated=completed.filter(r=>r.kind===k&&r.stars);
@@ -358,5 +385,7 @@ marks.append(reviews);last.append(recent);
 journal.append(mast,totals);
 if(data.demo)journal.append(tag('虚构演示数据 · 不代表任何真实账号'));
 if(partial.length)journal.append(el('p','warning',partial.map(k=>labels[k][0]).join('、')+'：覆盖未核实，数字仅代表已导入条目。'));
-journal.append(box('spread',years,taste),period,tonight,box('spread',last,marks),el('footer','','豆瓣手账 · 私人版，含作品明细'));
+journal.append(box('spread',years,taste),period,tonight);
+if(pairItems.length)journal.append(dual);
+journal.append(box('spread',last,marks),el('footer','','豆瓣手账 · 私人版，含作品明细'));
 render();

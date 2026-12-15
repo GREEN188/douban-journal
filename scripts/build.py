@@ -196,9 +196,53 @@ def document(title, body, script="", extra_css=""):
             ('<script>'+script+'</script>' if script else '')+'</body></html>')
 
 
-def personal(rows, kinds, uncertain, is_demo):
+def double_features(rows):
+    """Pair only journal entries, never outside candidates or inferred genres."""
+    def shelf(kind):
+        items = [r for r in rows if r["kind"] == kind and r["status"] != "outside"]
+        return sorted(items, key=lambda r: (r["stars"] >= 4, r["status"] == "wish",
+                                            r["stars"], r["date"]), reverse=True)
+
+    books, films = shelf("book"), shelf("movie")
+    pairs, topics = [], set()
+    prompts = [
+        ("从纸页到银幕", "书里哪一段最适合拍成长镜头？电影里又有哪个画面，值得写成一页文字？"),
+        ("换个主角", "如果让书里的主角走进这部电影，故事会从哪一刻开始不同？"),
+        ("两种结尾", "合上书和看完片尾时，哪一种余味留得更久？"),
+    ]
+    while books and films and len(pairs) < len(prompts):
+        # Index one side on each pass instead of building every possible pair.
+        by_tag, by_month, wishes = {}, {}, {}
+        for film in films:
+            for tag in film["tags"]:
+                by_tag.setdefault(tag, film)
+                if film["status"] == "wish":
+                    wishes.setdefault(tag, film)
+            if len(film["date"]) >= 7:
+                by_month.setdefault(film["date"][:7], film)
+        title, note = prompts[len(pairs)]
+        match = next(((b, t) for b in books for t in b["tags"]
+                      if t in by_tag and t not in topics), None)
+        if match:
+            book, topic = match
+            film = wishes.get(topic, by_tag[topic]) if book["status"] == "collect" else by_tag[topic]
+            topics.add(topic)
+            theme = f"共同标签 · {topic}"
+        else:
+            book = next((b for b in books if b["date"][:7] in by_month), books[0])
+            month = book["date"][:7]
+            film = by_month.get(month, films[0])
+            theme = f"{month} · 同月标记" if month in by_month else "自由配对"
+        pairs.append(dict(book=book["key"], movie=film["key"], theme=theme, title=title, note=note))
+        books = [r for r in books if r["name"] != book["name"]]
+        films = [r for r in films if r["name"] != film["name"]]
+    return pairs
+
+
+def personal(rows, kinds, uncertain, is_demo, *, pairs=None):
     icons = json.loads((ASSETS / "icons.json").read_text(encoding="utf-8"))
     payload = dict(rows=rows, kinds=kinds, labels=KINDS, partial=uncertain, demo=is_demo,
+                   pairs=double_features(rows) if pairs is None else pairs,
                    icons={k:base64.b64encode(v.encode()).decode() for k,v in icons.items()})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     script = (ASSETS / "journal.js").read_text(encoding="utf-8")

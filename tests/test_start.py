@@ -154,6 +154,55 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_double_feature_navigation_and_local_edits(self):
+        from playwright.sync_api import sync_playwright
+
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            context = browser.new_context()
+            context.set_offline(True)
+            view = context.new_page()
+            view.set_default_timeout(4000)
+            rows = [start.build.normalize(dict(title=name, status="wish", tags=[topic]), kind)
+                    for topic, book, film in [("城市", "纸上街道", "晚风"), ("航海", "木船", "风帆")]
+                    for kind, name in [("book", book), ("movie", film)]]
+            path = Path(tmp)/"private.html"
+            path.write_text(start.build.personal(rows, ["book", "movie"], [], True), encoding="utf-8")
+            view.goto(path.as_uri())
+            pair = view.locator(".pair")
+            self.assertTrue(pair.is_visible())
+            self.assertEqual(pair.locator(".cover img").count(), 2)
+            pair.get_by_role("button", name="上一组书影").click()
+            self.assertEqual(pair.locator(".book h3").text_content(), "木船")
+            view.set_viewport_size(dict(width=320, height=780))
+            for kind, label in [("book", "标为已读"), ("movie", "标为已看")]:
+                section = pair.locator("article."+kind)
+                section.get_by_text(label).click()
+                section.get_by_label("我的评分").select_option("4")
+                section.get_by_label("随笔").fill("晚风吹过")
+                self.assertTrue(view.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                section.get_by_role("button", name="保存").click()
+                self.assertIn("★ 4", section.inner_text())
+                self.assertEqual(pair.locator(".pair-pager small").text_content(), "02 / 02")
+            self.assertEqual(view.locator(".pick h3").all_text_contents(), ["纸上街道", "晚风"])
+            pair.get_by_role("button", name="下一组书影").click()
+            self.assertEqual(pair.locator(".movie h3").text_content(), "晚风")
+            view.reload()
+            pair.get_by_role("button", name="下一组书影").click()
+            pair.locator(".movie").get_by_text("编辑评价").click()
+            self.assertEqual(pair.get_by_label("随笔").input_value(), "晚风吹过")
+            pair.get_by_text("撤销本地修改").click()
+            self.assertTrue(pair.get_by_text("标为已看").is_visible())
+            path.write_text(start.build.personal(rows[:2], ["book", "movie"], [], True), encoding="utf-8")
+            view.reload()
+            self.assertTrue(pair.is_visible())
+            self.assertTrue(pair.locator(".pair-pager").is_hidden())
+            path.write_text(start.build.personal(rows[:1], ["book"], [], True), encoding="utf-8")
+            view.reload()
+            self.assertEqual(view.get_by_text("书影双拼").count(), 0)
+            browser.close()
+
     def test_from_login_to_reports(self):
         from playwright.sync_api import sync_playwright
 
@@ -252,7 +301,7 @@ class BrowserTests(unittest.TestCase):
             image.evaluate("img => img.decode()")
             self.assertTrue(image.get_attribute("src").startswith("data:image/jpeg;base64,"))
             image.evaluate("img => { img.src = 'data:image/jpeg;base64,AAAA'; }")
-            view.wait_for_selector('img[alt$="设计封面"]', timeout=3000)
+            view.wait_for_selector('.pick img[alt$="设计封面"]', timeout=3000)
             image.evaluate("img => img.decode()")
             self.assertTrue(image.get_attribute("src").startswith("data:image/svg+xml;"))
             preview.close()

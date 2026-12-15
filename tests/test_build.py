@@ -57,6 +57,25 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(len({r["key"] for r in rows}), len(rows))
         self.assertFalse(any("cover" in r for r in rows))
 
+    def test_double_features_use_distinct_entries_and_only_known_connections(self):
+        def item(kind, title, **extra):
+            return build.normalize({"title": title, "status": "collect", **extra}, kind)
+
+        book = item("book", "白纸港", tags=["航海"], rating=5)
+        film = item("movie", "纸帆", tags=["航海"], status="wish")
+        other = item("movie", "灰色风帆", tags=["航海"], rating=5)
+        outside = build.normalize(dict(title="蓝色风帆", tags=["航海"]), "movie", True)
+        self.assertEqual(build.double_features([book, outside]), [])
+        rows = [book, other, film, item("book", "白纸港", id="21"),
+                item("book", "小镇", date="2025-03"), item("movie", "塔", date="2025-03-18"),
+                item("book", "树影"), item("book", "第五页"), item("movie", "雨中")]
+        pairs = build.double_features(rows)
+        self.assertEqual([p["theme"] for p in pairs], ["共同标签 · 航海", "2025-03 · 同月标记", "自由配对"])
+        self.assertEqual(pairs[0]["movie"], film["key"])
+        for kind in ("book", "movie"):
+            self.assertEqual(len({p[kind] for p in pairs}), 3)
+        self.assertNotIn("book:21", [p["book"] for p in pairs])
+
     def test_annual_limits_fields_and_escapes_html(self):
         title = "A</script><script>bad()</script>"
         item = build.normalize(dict(title=title, status="collect", date="2023-05-10",
