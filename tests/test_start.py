@@ -1,5 +1,6 @@
 """Synthetic pages only: no accounts, browser profiles or live traffic."""
 from contextlib import redirect_stdout
+import datetime as dt
 import io
 import json
 import os
@@ -29,17 +30,17 @@ def sample(**changes):
 
 @patch("start.time.sleep", return_value=None)
 class AutoTests(unittest.TestCase):
-    def read(self, *pages):
+    def read(self, *pages, previous=None):
         page = Mock()
         page.goto.side_effect = lambda url, **kw: setattr(page, "url", url) or Mock(ok=True)
         page.evaluate.side_effect = pages
-        return start.read_list(page, OWNER, "book", "collect", set())
+        return start.read_list(page, OWNER, "book", "collect", set(), previous)
 
     def test_all_pages_reach_the_report(self, _):
         first = sample(range="1-1 / 2", next=LIST+"?start=1")
         last = sample(range="2-2 / 2", items=[dict(url=BOOK+"subject/23/", title="云上的邮局", date="2024-05-02")])
-        rows, checked = self.read(first, last)
-        self.assertTrue(checked)
+        rows, total, tail = self.read(first, last)
+        self.assertEqual((total, tail), (2, False))
         self.assertEqual(start.build.aggregate(rows, ["book"]), {"book": {2024: 1, 2025: 1}})
         self.assertIn("云上的邮局", start.build.annual(rows, ["book"], [], False))
 
@@ -55,9 +56,55 @@ class AutoTests(unittest.TestCase):
             self.read(sample(range="1-1 / 2", next=LIST+"?start=1"), sample(range="2-2 / 2"))
 
     def test_empty_or_unverified(self, _):
-        self.assertEqual(self.read(sample(items=[], range="0-0 / 0")), ([], True))
-        self.assertEqual(self.read(sample(items=[], range="", empty=True)), ([], True))
+        self.assertEqual(self.read(sample(items=[], range="0-0 / 0")), ([], 0, False))
+        self.assertEqual(self.read(sample(items=[], range="", empty=True)), ([], 0, False))
         self.assertFalse(self.read(sample(range=""))[1])
+
+    def test_latest_page_only_and_status_move(self, _):
+        old = {"collect": {"book:12": {"key":"book:12", "stars":1},
+                           "book:13": {"key":"book:13"}},
+               "wish": {"book:20": {"key":"book:20"}, "book:21": {"key":"book:21"},
+                        "book:22": {"key":"book:22"}}}
+        # No second page supplied: accessing it would fail the test.
+        latest = self.read(sample(range="1-1 / 2", next=LIST+"?start=1"), previous=old["collect"])
+        rows = start.merge_recent({"collect": latest}, old)
+        self.assertEqual([r["key"] for r in rows], ["book:12","book:13"])
+        self.assertEqual(rows[0]["stars"], 4)
+        first = sample(range="1-1 / 3", next=LIST+"?start=1",
+                       items=[dict(url=BOOK+"subject/22/", title="晴屿", date="2025-04-20")])
+        second = sample(range="2-2 / 3", next=LIST+"?start=2")
+        pages = {"collect": self.read(first, second, previous=old["collect"]),
+                 "wish": ([{"key":"book:20"}], 2, True)}
+        rows = start.merge_recent(pages, old)
+        self.assertEqual([r["key"] for r in rows], ["book:22","book:12","book:13","book:20","book:21"])
+        self.assertIn("book:22", old["wish"])
+
+    def test_unknown_or_inconsistent_tail_stops(self, _):
+        previous = {"book:12": {}, "book:13": {}, "book:14": {}}
+        for span in ("1-1 / 2", ""):
+            page = sample(range=span, next=LIST+"?start=1")
+            head = self.read(page, previous=previous)
+            with self.assertRaisesRegex(start.Stopped, "完整核对"):
+                start.merge_recent({"collect":head}, {"collect":previous})
+
+    def test_local_index_is_per_account_per_medium_and_detects_changes(self, _):
+        with TemporaryDirectory() as temp, patch.object(Path, "home", return_value=Path(temp)):
+            path = start.index_path(OWNER)
+            by_kind = {}
+            for n, kind in enumerate(("book", "movie"), 1):
+                folder = path.parent.parent/dt.datetime(2025, 1, 1, second=n).strftime("%Y%m%d-%H%M%S")
+                folder.mkdir(parents=True)
+                row = start.build.normalize(dict(id=str(n), title="纸船", status="wish"), kind)
+                by_kind[kind] = [row]
+                (folder/"private.html").write_text(start.build.personal([row], [kind], [], False), encoding="utf-8")
+                start.remember_report(path, folder, [kind])
+            self.assertNotIn(OWNER, path.read_text())
+            self.assertNotIn("纸船", path.read_text())
+            self.assertEqual(start.previous_rows(path, ["movie","book"]), by_kind)
+            self.assertEqual(start.previous_rows(start.index_path("other"), ["movie"]), {})
+            (folder/"private.html").write_text("changed")
+            with self.assertRaisesRegex(start.Stopped, "完整核对"):
+                start.previous_rows(path, ["movie"])
 
     def test_thumbnail_scope_and_missing_images(self, _):
         valid = "https://img1.doubanio.com/view/photo/s_ratio_poster/public/p42.webp"
@@ -91,7 +138,8 @@ class AutoTests(unittest.TestCase):
             start.collect(page, ["book"])
         page.evaluate.assert_not_called()
         with patch.object(start, "identify", side_effect=[OWNER, "other"]), \
-                patch.object(start, "read_list", return_value=([{}], True)), self.assertRaises(start.Stopped):
+                patch.object(start, "previous_rows", return_value={}), \
+                patch.object(start, "read_list", return_value=([{"key":"movie:1"}], 1, False)), self.assertRaises(start.Stopped):
             start.collect(page, ["movie"])
 
     def test_failure_never_opens_or_writes(self, _):
@@ -110,6 +158,7 @@ class BrowserTests(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         address = "https://img3.doubanio.com/view/subject/s/public/s123.jpg"
+        visits = []
 
         def serve(route):
             url = route.request.url
@@ -127,6 +176,7 @@ class BrowserTests(unittest.TestCase):
             book = parts.hostname == "book.douban.com"
             wish = parts.path.endswith("/wish/")
             second = parse_qs(parts.query)["start"] == ["1"]
+            visits.append((book, wish, second))
             header = f'<meta charset="utf-8"><a class="lnk-mine" href="{PROFILE}">Mock name</a>'
             if wish and not book:
                 body = '<span class="subject-num">0-0 / 0</span>'
@@ -160,15 +210,25 @@ class BrowserTests(unittest.TestCase):
             base = urlsplit(BOOK+f"people/{OWNER}/wish/")
             result = start.visit_list(page, base, 0, OWNER, wish=True, covers_only=True)
             self.assertEqual(set(result["items"][0]), {"url", "thumbnail"})
-            output = Path(tmp)/"out"
+            output = Path(tmp)/".douban-journal"/dt.datetime(2025, 1, 1).strftime("%Y%m%d-%H%M%S")
             log = io.StringIO()
             with patch.object(sys, "argv", ["start.py"]), patch("start.time.sleep"), \
-                    patch.object(start, "from_browser", side_effect=lambda kinds: start.collect(page, kinds)), \
+                    patch.object(Path, "home", return_value=Path(tmp)), \
+                    patch.object(start, "from_browser", side_effect=lambda kinds, full: start.collect(page, kinds, full)), \
                     patch.object(start.build, "output_folder", return_value=output), \
                     patch.object(start.webbrowser, "open") as op, redirect_stdout(log):
-                output.mkdir()
+                output.mkdir(parents=True)
                 start.main()
                 op.assert_called_once_with((output/"private.html").as_uri())
+                self.assertEqual(len(start.previous_rows(start.index_path(OWNER), ["book"])["book"]), 3)
+                visits.clear()
+                refreshed = start.collect(page, ["book", "movie"])
+                self.assertEqual(len(refreshed[0]), 4)
+                self.assertEqual(visits, [(True,False,False), (True,True,False),
+                                         (False,False,False), (False,True,False)])
+                visits.clear()
+                start.collect(page, ["book"], full=True)
+                self.assertIn((True,False,True), visits)
             self.assertEqual({p.name for p in output.iterdir()}, {"private.html", "annual.html", "summary.html"})
             report = (output/"private.html").read_text(encoding="utf-8")
             rows = json.JSONDecoder().raw_decode(report.split("const data=", 1)[1])[0]["rows"]

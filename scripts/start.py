@@ -2,9 +2,13 @@
 """Read one's own book/movie lists in a temporary browser, then build offline."""
 import argparse
 import base64
+import hashlib
+import json
 import os
+from pathlib import Path
 import re
 import sys
+import tempfile
 import time
 from urllib.parse import parse_qs, urlsplit
 import webbrowser
@@ -21,6 +25,74 @@ MAX_PAGES = 200
 
 class Stopped(Exception):
     """Only fixed, non-personal messages may reach the agent."""
+
+
+RECHECK = "无法安全合并最新记录。上次手账未变，请选择「完整核对」重新读取。"
+
+
+def index_path(owner):
+    token = hashlib.sha256(("journal:"+owner).encode()).hexdigest()
+    return Path.home()/".douban-journal"/".updates"/(token+".json")
+
+
+def load_index(path):
+    if not path.exists():
+        return {}
+    try:
+        index = json.loads(path.read_text(encoding="utf-8"))
+        if index.get("account") == path.stem and isinstance(index.get("reports"), dict):
+            return index["reports"]
+    except (AttributeError, OSError, ValueError):
+        pass
+    raise Stopped(RECHECK)
+
+
+def remember_report(path, folder, kinds, *, reset=False):
+    # Point at the existing local report, without duplicating the archive or recording a login.
+    reports = {} if reset else load_index(path)
+    report = folder/"private.html"
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    for kind in kinds:
+        reports[kind] = dict(folder=folder.name, digest=digest)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as temp:
+        json.dump(dict(account=path.stem, reports=reports), temp)
+    os.replace(temp.name, path)
+
+
+def previous_rows(path, kinds):
+    index = load_index(path)
+    cached, result = {}, {}
+    for kind in kinds:
+        if kind not in index:
+            continue
+        try:
+            entry = index[kind]
+            folder = entry["folder"]
+            if not re.fullmatch(r"\d{8}-\d{6}", folder):
+                raise Stopped(RECHECK)
+            if folder not in cached:
+                report = path.parent.parent/folder/"private.html"
+                if report.is_symlink() or report.parent.is_symlink():
+                    raise Stopped(RECHECK)
+                raw = report.read_bytes()
+                digest = hashlib.sha256(raw).hexdigest()
+                if digest != entry["digest"]:
+                    raise Stopped(RECHECK)
+                # Decode just the JSON literal. Never run the previous report's JavaScript.
+                html = raw.decode()
+                marker = "<script>const data="
+                data, _ = json.JSONDecoder().raw_decode(html, html.index(marker)+len(marker))
+                if data["demo"] or data["partial"]:
+                    raise Stopped(RECHECK)
+                cached[folder] = (data, digest)
+            data, digest = cached[folder]
+            if digest != entry["digest"] or kind not in data["kinds"]:
+                raise Stopped(RECHECK)
+            result[kind] = [row for row in data["rows"] if row["kind"] == kind]
+        except (OSError, KeyError, TypeError, ValueError):
+            raise Stopped(RECHECK)
+    return result
 
 
 def profile(url):
@@ -172,7 +244,7 @@ def same_page(url, base, start):
             and parse_qs(parts.query).get("start", ["0"]) == [str(start)])
 
 
-def read_list(page, owner, kind, status, seen):
+def read_list(page, owner, kind, status, seen, previous=None):
     base = urlsplit(f"https://{kind}.douban.com/" + f"people/{owner}/{status}/")
     rows = []
     total = None
@@ -200,7 +272,7 @@ def read_list(page, owner, kind, status, seen):
             total = int(count)
         if not items:
             if not start and not data["next"] and (total == 0 or (total is None and data["empty"])):
-                return [], True
+                return [], 0, False
             raise Stopped(incomplete)
         for item in items:
             row = build.normalize(dict(item, status=status), kind)
@@ -208,37 +280,73 @@ def read_list(page, owner, kind, status, seen):
                 raise Stopped(incomplete)
             if status == "wish" and item.get("thumbnail"):
                 row["cover"] = item["thumbnail"]
+            elif previous and previous.get(row["key"], {}).get("cover"):
+                row["cover"] = previous[row["key"]]["cover"]
             seen.add(row["key"])
             rows.append(row)
         if not data["next"]:
             if total is not None and total != len(rows):
                 raise Stopped(incomplete)
-            return rows, total is not None
+            return rows, total, False
         if (total is not None and len(rows) >= total) or not same_page(data["next"], base, len(rows)):
             raise Stopped(incomplete)
+        if previous:
+            if any(row["key"] in previous for row in rows[start:]):
+                return rows, total, True
+            # Do not turn an inconsistent snapshot into an unrequested full scan.
+            if total is None or len(rows) > total - len(previous):
+                raise Stopped(RECHECK)
     raise Stopped("单份清单页数超过自动读取上限，已停止。可改用本地文件导入。")
 
 
-def collect(page, kinds):
+def merge_recent(pages, old):
+    # Read both heads before merging: a new completion can remove a wish many pages back.
+    fresh = {r["key"] for head, _, _ in pages.values() for r in head}
+    result = []
+    for status, (head, total, has_tail) in pages.items():
+        merged = list(head)
+        if has_tail:
+            if total is None:
+                raise Stopped(RECHECK)
+            prior = old[status]
+            anchor = next(r["key"] for r in reversed(head) if r["key"] in prior)
+            tail = iter(prior)
+            for key in tail:
+                if key == anchor:
+                    break
+            merged.extend(prior[key] for key in tail if key not in fresh)
+            if len(merged) != total:
+                raise Stopped(RECHECK)
+        result.extend(merged)
+    return result
+
+
+def collect(page, kinds, full=False):
     owner = login(page)
+    path = index_path(owner)
+    previous = {} if full else previous_rows(path, kinds)
     records, uncertain, seen = [], [], set()
     for kind in kinds:
+        old = {status: {r["key"]: r for r in previous.get(kind, []) if r["status"] == status}
+               for status in SECTIONS[kind]}
+        pages = {}
         for status, label in SECTIONS[kind].items():
-            print(f"正在整理「{label}」…", flush=True)
-            rows, verified = read_list(page, owner, kind, status, seen)
-            records.extend(rows)
-            if not verified and kind not in uncertain:
+            mode = "更新最新页" if kind in previous else "完整读取"
+            print(f"正在{mode}「{label}」…", flush=True)
+            pages[status] = read_list(page, owner, kind, status, seen, old[status])
+            if pages[status][1] is None and kind not in uncertain:
                 uncertain.append(kind)
+        records.extend(merge_recent(pages, old))
     if identify(page) != owner:
         raise Stopped("登录账号已变化，未生成报告。")
     if not records:
         raise Stopped("没有找到所选范围的书影记录，未生成报告。")
     if uncertain:
         print("部分清单没有显示总数，报告已标注覆盖未核实。")
-    return records, kinds, uncertain
+    return records, kinds, uncertain, path
 
 
-def from_browser(kinds):
+def from_browser(kinds, full=False):
     try:
         from playwright.sync_api import sync_playwright, Error, TimeoutError
     except ImportError:
@@ -254,7 +362,7 @@ def from_browser(kinds):
             raise Stopped("无法打开浏览器，请检查本机的 Chrome、Edge 或 Playwright Chromium。")
         try:
             context = browser.new_context(accept_downloads=False)
-            return collect(context.new_page(), kinds)
+            return collect(context.new_page(), kinds, full)
         except TimeoutError:
             raise Stopped("等待登录或页面加载超时，未生成报告。")
         except Error:
@@ -266,9 +374,19 @@ def from_browser(kinds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=SECTIONS, help="只读取图书或影视")
+    parser.add_argument("--full", action="store_true", help="完整核对所选清单，包括旧记录的改分和删除")
     args = parser.parse_args()
     os.umask(0o077)
-    output = build.save_reports(*from_browser([args.only] if args.only else list(SECTIONS)))
+    kinds = [args.only] if args.only else list(SECTIONS)
+    rows, kinds, uncertain, path = from_browser(kinds, args.full)
+    output = build.save_reports(rows, kinds, uncertain)
+    if not uncertain:
+        try:
+            remember_report(path, output, kinds, reset=args.full and not args.only)
+        except (Stopped, OSError):
+            print("手账已生成，但未能更新本机索引。下次请完整核对。")
+    else:
+        print("未更新本机索引，下次请完整核对。")
     try:
         if webbrowser.open((output / "private.html").as_uri()):
             return
