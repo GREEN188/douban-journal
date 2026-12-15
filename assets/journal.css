@@ -80,8 +80,6 @@ main>.section+details>summary{background:transparent;--highlight:#ffe7ad}
 .movie .cover{transform:rotate(3deg);background:#273b48;color:white}
 .music .cover{aspect-ratio:1}
 .cover img{height:100%;width:100%;object-fit:cover}
-.cover b,.cover small{margin:9% 9% 0;font:600 16px/1.5 var(--serif);overflow-wrap:anywhere}
-.cover small{font-size:11px;color:inherit;border-bottom:1px solid}
 .copy h3{font-size:22px;margin:6px 0}
 .copy p{margin:7px 0;font-size:14px}
 .copy span,.row span{padding:1px 5px;font-size:12px;background:var(--mat,#d9f0e5)}
@@ -130,7 +128,6 @@ footer{margin-top:28px;padding-top:14px;border-top:3px double var(--ink)}
   .primary{font-size:13px;padding-inline:9px;gap:4px}
   .shelf{grid-template-columns:1fr}
   .pick{grid-template-columns:minmax(84px,30%) 1fr}
-  .cover b{font-size:13px}
   .bars{height:165px}
   .bars b{font-size:11px}
   .section>summary{gap:6px}

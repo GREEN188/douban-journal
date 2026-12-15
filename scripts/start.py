@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read one's own book/movie lists in a temporary browser, then build offline."""
 import argparse
+import base64
 import os
 import re
 import sys
@@ -56,7 +57,7 @@ def login(page):
 
 
 # Extract selected collection fields in the page. Never serialize HTML, comments or forms.
-READ_LIST = r"""() => {
+READ_LIST = r"""(coversOnly = false) => {
     const text = el => el?.textContent.trim().replace(/\s+/g, ' ') || '';
     const main = document.querySelector('#content') || document;
     const area = main.querySelector('.article') || main;
@@ -70,15 +71,17 @@ READ_LIST = r"""() => {
             /安全验证|异常请求|访问过于频繁|访问受限/.test(document.title),
         range: text(main.querySelector('.subject-num')),
         count: heading.match(/[（(]\s*([\d,]+)\s*[)）]\s*$/)?.[1] || '',
-        empty: /还没有(?:看过|读过|想看|想读)|暂无记录|没有任何条目/.test(
+        empty: !coversOnly && /还没有(?:看过|读过|想看|想读)|暂无记录|没有任何条目/.test(
             heading + ' ' + text(area.querySelector('.pl, .empty, .note, .mt10, p'))),
         next: main.querySelector('.next a[href]')?.href || document.querySelector('link[rel="next"]')?.href || '',
         items: rows.map(row => {
             const a = row.querySelector('h2 a[href*="/subject/"], .title a[href*="/subject/"]');
+            const url = a ? a.origin + a.pathname : '';
+            if (coversOnly) return {url};
             const rating = row.querySelector('[class*="rating"][class*="-t"]');
             const tags = text(row.querySelector('.tags')).replace(/^标签\s*[：:]\s*/, '');
             return {
-                url: a ? a.origin + a.pathname : '', title: text(a?.querySelector('em') || a),
+                url, title: text(a?.querySelector('em') || a),
                 date: text(row.querySelector('.date')).match(/\d{4}-\d{2}-\d{2}/)?.[0] || '',
                 rating: rating?.className.match(/\brating([1-5])-t\b/)?.[1] || '',
                 tags: tags.split(/[\s,，;；]+/).filter(Boolean)
@@ -86,6 +89,80 @@ READ_LIST = r"""() => {
         })
     };
 }"""
+
+
+# Only consume images the browser already loaded for matching subject links.
+THUMBNAILS = r"""async () => {
+    const pictures = [...document.querySelectorAll(
+        'li.subject-item .pic img, .grid-view .item .pic img, .list-view .item .pic img'
+    )].slice(0, 60);
+    for (const img of pictures) img.loading = 'eager';
+    await Promise.race([Promise.allSettled(pictures.map(img=>img.decode())),
+                        new Promise(resolve=>setTimeout(resolve, 2500))]);
+    return pictures.flatMap(img => {
+        const link = img.closest('a');
+        if (!link || !img.complete || img.naturalWidth < 40 || img.naturalHeight < 50) return [];
+        const row = img.closest('.subject-item, .item');
+        const title = row.querySelector('h2 a[href*="/subject/"], .title a[href*="/subject/"]');
+        const subject = a => a.origin + a.pathname.replace(/\/$/, '');
+        if (!title || subject(title) !== subject(link)) return [];
+        return [[subject(link), img.currentSrc]];
+    });
+}"""
+
+
+def cover_response(response):
+    return (response.status == 200 and response.request.resource_type == "image"
+            and re.fullmatch(r"https://img\d+\.doubanio\.com/view/(?:subject|photo|movie_poster_cover)/"
+                             r"[a-zA-Z0-9_]+/public/[sp]\d+\.(?:jpe?g|png|webp)", response.url))
+
+
+def read_covers(page, responses, items):
+    links = dict(page.evaluate(THUMBNAILS))
+    for item in items:
+        image = responses.get(links.get(item["url"].rstrip("/")))
+        if image is None:
+            continue
+        try:
+            # A missing or evicted browser response must not drop the work.
+            content = image.body()
+        except Exception:
+            continue
+        if len(content) > 96 * 1024:
+            continue
+        if content.startswith(b"\xff\xd8\xff"):
+            mime = "jpeg"
+        elif content.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "png"
+        elif content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+            mime = "webp"
+        else:
+            continue
+        item["thumbnail"] = "data:image/" + mime + ";base64," + base64.b64encode(content).decode()
+
+
+def visit_list(page, base, start, owner, *, wish, covers_only=False):
+    responses = {}
+
+    def remember(response):
+        if cover_response(response):
+            responses[response.url] = response
+
+    if wish:
+        page.on("response", remember)
+    try:
+        visit(page, base.geturl() + f"?start={start}&sort=time&rating=all&filter=all&mode=grid")
+        if not same_page(page.url, base, start):
+            raise Stopped("页面已跳转，可能需要重新登录或验证，已停止。")
+        data = page.evaluate(READ_LIST, covers_only)
+        if data["blocked"] or not data["signed"] or (data["mine"] and profile(data["mine"]) != owner):
+            raise Stopped("遇到验证、会话失效或账号变化，已停止。")
+        if wish:
+            read_covers(page, responses, data["items"])
+        return data
+    finally:
+        if wish:
+            page.remove_listener("response", remember)
 
 
 def same_page(url, base, start):
@@ -105,12 +182,7 @@ def read_list(page, owner, kind, status, seen):
         time.sleep(2)
         start = len(rows)
         # Use known endpoints only; never navigate to arbitrary links in a collection.
-        visit(page, base.geturl() + f"?start={start}&sort=time&rating=all&filter=all&mode=grid")
-        if not same_page(page.url, base, start):
-            raise Stopped("页面已跳转，可能需要重新登录或验证，已停止。")
-        data = page.evaluate(READ_LIST)
-        if data["blocked"] or not data["signed"] or (data["mine"] and profile(data["mine"]) != owner):
-            raise Stopped("遇到验证、会话失效或账号变化，已停止。")
+        data = visit_list(page, base, start, owner, wish=status == "wish")
         items = data["items"]
         numbers = data["range"].replace(",", "").replace("，", "")
         span = re.search(r"(\d+)\s*[-–]\s*(\d+)\s*/\s*(\d+)", numbers)
@@ -134,6 +206,8 @@ def read_list(page, owner, kind, status, seen):
             row = build.normalize(dict(item, status=status), kind)
             if not row or not re.fullmatch(kind + r":\d+", row["key"]) or row["key"] in seen:
                 raise Stopped(incomplete)
+            if status == "wish" and item.get("thumbnail"):
+                row["cover"] = item["thumbnail"]
             seen.add(row["key"])
             rows.append(row)
         if not data["next"]:

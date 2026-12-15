@@ -49,6 +49,7 @@ Skill 在仓库根目录，名称是 douban-journal。
 
 ### 常见问题
 
+- **推荐里的「设计封面」是什么？** 自动模式会保留想读、想看页面中能核对到作品的缩略图，只放进本机的 `private.html`。如果没有可用图片（包括清单外作品），手账会用作品名生成标有「设计封面」的插画，不是原版书封或电影海报。离线打开或换一组都不用再联网。已有旧手账不会自动更新。
 - **我只有手机，能做吗？** 可以先看下方示例。按这份教程生成手账需要电脑，导出的海报可以发到手机上。
 - **提示找不到 Skill？** 安装后重新打开 Codex，再说「生成我的豆瓣手账」。如果下载失败，可以[下载 ZIP](https://github.com/GREEN188/douban-journal/archive/refs/heads/main.zip)，解压后告诉助手：「请从我指定的这个文件夹安装 douban-journal，找到 SKILL.md 后先做演示。」参见 [Codex 的 Skill 安装说明](https://developers.openai.com/codex/skills/)。
 - **没有弹出窗口？** 确认正在电脑本机使用助手，而非远程服务器。让助手检查是否是含 `scripts/start.py` 的新版、浏览器及运行环境是否可用。登录等待上限为 5 分钟。

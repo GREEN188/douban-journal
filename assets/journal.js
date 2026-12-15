@@ -189,6 +189,79 @@ function drawTopics(){
 function score(item){
   return item.tags.reduce((total,t)=>total+(filtersByKind[item.kind].get(t)||0),0);
 }
+// A small, deterministic print for records with no usable artwork.
+function journalCover(key, title, kind) {
+  let seed = 17;
+  for (const c of key + title) seed = (Math.imul(seed, 31) + c.codePointAt(0)) >>> 0;
+  const colors = [
+    ['#fcead2','#cc5d3d','#e5ae5e','#376968','#193d42'],
+    ['#e4eddc','#e77953','#e6bd6d','#419484','#174c50'],
+    ['#f5ebd9','#bd493f','#eda68d','#729fb3','#243f5e'],
+    ['#dfeaf0','#de5944','#f0c260','#577b9a','#17364e'],
+    ['#f8dfcf','#bc4248','#efad54','#86719b','#413655'],
+    ['#f3e8bb','#d65738','#de9160','#79944e','#254646']
+  ];
+  const [paper, red, sun, mid, ink] = colors[seed % colors.length];
+  const square = kind === 'music';
+  const height = square ? 300 : 450;
+  const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const name = Array.from(title.replace(/[\u0000-\u001f]/g, ' ').trim());
+  const perLine = name.length > 10 ? 8 : 6;
+  const lines = [];
+  while (name.length && lines.length < 2) lines.push(name.splice(0, perLine).join(''));
+  if (name.length) lines[1] = Array.from(lines[1]).slice(0,-1).join('') + '…';
+  const size = Math.min(44, Math.floor(252/perLine));
+  const path = (fill, d) => '<path fill="' + fill + '" d="' + d + '"/>';
+  const rect = (fill, x, y, w, h) => '<rect fill="'+fill+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'"/>';
+  const repeat = (n, draw) => Array.from({length:n}, (_,i)=>draw(i)).join('');
+  const horizon = 108 + (seed % 45);
+  const scenes = [
+    () => path(mid, 'M0 163L94 32l55 76 43-41 108 94v94H0Z') +
+      path(paper, 'M56 85L94 32l33 46-32-15-14 18-8-7Z') +
+      path(ink, 'M0 144Q105 94 300 214V260H0Z') + path(red, 'M300 145Q178 160 55 259H300Z') +
+      path(paper, 'M140 254L242 174l-43 44 13 1-22 35Z'),
+    () => rect(mid,0,horizon,300,180) +
+      repeat(9,i=>rect(paper, (i*53+seed)%280, horizon+7+i*11, 28+(i%4)*11, 2)) +
+      path(ink,'M38 160H202L173 183H65Z')+path(paper,'M120 28L116 153H46Z')+
+      path(red,'M126 70L190 153H126Z')+path(ink,'M0 216Q70 169 159 204T310 183V252H0Z'),
+    () => path(mid,'M0 118L68 95 194 142 300 73V250H0Z')+
+      path(ink,'M0 220Q160 148 300 147V260H0Z')+
+      repeat(7,i=>{const x=12+i*46,y=40+(seed>>>(i*3))%70;return path(i===3?red:ink,
+        'M'+x+' '+y+'l-32 84h12l-19 44h78l-19-44h12Z')+rect(ink,x-3,y+125,6,47);}),
+    () => rect(mid,0,131,300,126)+path(ink,'M0 245V151L82 140 132 174 217 213 300 200V255Z')+
+      path(paper,'M61 163L73 50H99L113 164Z')+rect(red,71,32,30,27)+rect(paper,80,36,12,17)+
+      path(ink,'M64 32L86 15 109 32ZM62 61H111V66H62Z')+path(red,'M69 82L103 81 106 104H67ZM64 131H109L111 149H62Z')+
+      repeat(6,i=>rect(paper,143+(i*39)%111,141+i*12,29,2)),
+    () => repeat(7,i=>{const y=40+(seed>>>(i*3))%85,x=44*i;
+      return rect(i===2?red:i%2?ink:mid,x,y,45,225)+repeat(4,j=>rect(paper,x+9,y+10+j*24,10,12)+rect(sun,x+27,y+10+j*24,9,12));})+
+      path(ink,'M0 175H300V255H0Z')+rect(paper,0,186,300,4)+rect(red,0,215,300,14)
+  ];
+  const scene = scenes[(seed>>>8)%scenes.length];
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 '+height+'">' +
+    rect(paper,0,0,300,height) + rect(ink,22,22,256,3) +
+    '<text x="22" y="56" font-family="sans-serif" font-size="23" fill="'+ink+'">设计封面</text>' +
+    '<text x="278" y="56" text-anchor="end" font-family="serif" font-size="22" fill="'+ink+'">'+
+      ({book:'BOOK', movie:'FILM', music:'MUSIC'})[kind] + '</text>' +
+    lines.map((line,i)=>'<text x="22" y="'+(105+i*(size+4))+'" font-family="Songti SC,serif" font-weight="bold" font-size="'+size+'" fill="'+ink+'">'+escape(line)+'</text>').join('') +
+    '<g transform="translate(0 '+(square?161:178)+') scale(1 '+(square?0.56:1)+')">'+
+    '<circle cx="'+(165+(seed>>>4)%90)+'" cy="64" r="39" fill="'+sun+'"/>'+scene()+'</g>'+
+    rect(ink,0,height-25,300,25)+'</svg>';
+  return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+}
+function coverFor(row) {
+  const image = el('img','');
+  image.alt = '《' + row.title + '》封面';
+  image.decoding = 'async';
+  const fallback = () => {
+    image.alt = '《' + row.title + '》设计封面';
+    image.src = journalCover(row.key, row.title, row.kind);
+  };
+  if (row.cover) {
+    image.addEventListener('error', fallback, {once:true});
+    image.src = row.cover;
+  } else fallback();
+  return box('cover ' + row.kind, image);
+}
 function picks(k){
   const alias={漫画:'动画',动画:'漫画',心理学:'心理与关系'};
   const blocked=new Set(db.filter(r=>r.kind===k&&r.status!=='wish').map(r=>r.name));
@@ -203,11 +276,7 @@ function picks(k){
   if(!choices.length) group.append(tag('没有匹配的候选作品。'));
   for(let i=0;i<Math.min(more?3:1,choices.length);i++){
     const r=choices[(offset+i)%choices.length];
-    const cover=box('cover '+k,tag(labels[k][0]),el('b','',r.title));
-    if(r.cover){
-      const image=el('img','');image.alt=r.title;image.src=r.cover;
-      image.onload=()=>cover.replaceChildren(image);
-    }
+    const cover=coverFor(r);
     const reason=r.tags.filter(x=>filtersByKind[k].get(x)>0).slice(0,2);
     const origin=r.status==='wish'?'来自'+labels[k][2]:'已导入清单外';
     group.append(box('pick',box('mat '+k,cover),box('copy',el('span',r.status,origin),

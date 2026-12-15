@@ -1,6 +1,7 @@
 """Synthetic pages only: no accounts, browser profiles or live traffic."""
 from contextlib import redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -58,6 +59,25 @@ class AutoTests(unittest.TestCase):
         self.assertEqual(self.read(sample(items=[], range="", empty=True)), ([], True))
         self.assertFalse(self.read(sample(range=""))[1])
 
+    def test_thumbnail_scope_and_missing_images(self, _):
+        valid = "https://img1.doubanio.com/view/photo/s_ratio_poster/public/p42.webp"
+        response = Mock(status=200, url=valid)
+        response.request.resource_type = "image"
+        self.assertTrue(start.cover_response(response))
+        for url in [valid+"?secret", valid.replace("io.com", "io.com.invalid"),
+                    valid.replace("photo", "avatar"), valid.replace("https:", "http:")]:
+            self.assertFalse(start.cover_response(Mock(status=200, request=response.request, url=url)))
+        page = Mock()
+        page.evaluate.return_value = [[BOOK+"subject/12", valid]]
+        for raw in [b"not an image", b"\xff\xd8\xff"+bytes(100*1024)]:
+            response.body.return_value = raw
+            items = sample()["items"]
+            start.read_covers(page, {valid:response}, items)
+            self.assertNotIn("thumbnail", items[0])
+        response.body.side_effect = RuntimeError("evicted")
+        start.read_covers(page, {valid:response}, items)
+        self.assertNotIn("thumbnail", items[0])
+
     def test_profile_only_from_douban(self, _):
         self.assertEqual(start.profile(PROFILE), OWNER)
         for url in [PROFILE.replace("www.", "fake."), PROFILE.replace("https:", "http:"),
@@ -89,8 +109,12 @@ class BrowserTests(unittest.TestCase):
     def test_from_login_to_reports(self):
         from playwright.sync_api import sync_playwright
 
+        address = "https://img3.doubanio.com/view/subject/s/public/s123.jpg"
+
         def serve(route):
             url = route.request.url
+            if url == address:
+                return route.fulfill(content_type="image/jpeg", body=thumbnail)
             if url == start.LOGIN:
                 return route.fulfill(content_type="text/html", body='<script>setTimeout(()=>location.replace("' + PROFILE + '"), 50)</script>')
             if url == start.MINE:
@@ -116,7 +140,8 @@ class BrowserTests(unittest.TestCase):
                 pos = 2 if second else 1
                 body = f'<span class="subject-num">{pos}-{pos} / {total}</span>'
                 if book:
-                    body += f'<li class="subject-item"><h2>{link}</h2>{details}</li>'
+                    picture = f'<div class="pic"><a href="/{path}"><img src="{address}"></a></div>'
+                    body += f'<li class="subject-item">{picture}<h2>{link}</h2>{details}</li>'
                 else:
                     body += f'<div class="grid-view"><div class="item"><p class="title">{link}</p>{details}</div></div>'
                 if total > pos:
@@ -130,6 +155,11 @@ class BrowserTests(unittest.TestCase):
             context.set_offline(True)
             context.route("**/*", serve)
             page = context.new_page()
+            page.set_content('<body style="background:#326699">')
+            thumbnail = page.screenshot(type="jpeg", clip=dict(x=0,y=0,width=80,height=120))
+            base = urlsplit(BOOK+f"people/{OWNER}/wish/")
+            result = start.visit_list(page, base, 0, OWNER, wish=True, covers_only=True)
+            self.assertEqual(set(result["items"][0]), {"url", "thumbnail"})
             output = Path(tmp)/"out"
             log = io.StringIO()
             with patch.object(sys, "argv", ["start.py"]), patch("start.time.sleep"), \
@@ -141,6 +171,10 @@ class BrowserTests(unittest.TestCase):
                 op.assert_called_once_with((output/"private.html").as_uri())
             self.assertEqual({p.name for p in output.iterdir()}, {"private.html", "annual.html", "summary.html"})
             report = (output/"private.html").read_text(encoding="utf-8")
+            rows = json.JSONDecoder().raw_decode(report.split("const data=", 1)[1])[0]["rows"]
+            self.assertEqual([r["status"] for r in rows if "cover" in r], ["wish"])
+            self.assertNotIn(address, report)
+            self.assertNotIn("data:image/jpeg", (output/"annual.html").read_text(encoding="utf-8"))
             self.assertEqual(report.count('"status":"collect"'), 3)
             self.assertEqual(report.count('"status":"wish"'), 1)
             self.assertIn('"tags":["航海","漫画"]', report)
@@ -150,4 +184,16 @@ class BrowserTests(unittest.TestCase):
             for secret in (OWNER, "PrivateReview", "Mock name"):
                 self.assertNotIn(secret, log.getvalue()+"".join(p.read_text(encoding="utf-8") for p in output.iterdir()))
             context.close()
+            preview = browser.new_context()
+            preview.set_offline(True)
+            view = preview.new_page()
+            view.goto((output/"private.html").as_uri())
+            image = view.locator(".pick .cover img")
+            image.evaluate("img => img.decode()")
+            self.assertTrue(image.get_attribute("src").startswith("data:image/jpeg;base64,"))
+            image.evaluate("img => { img.src = 'data:image/jpeg;base64,AAAA'; }")
+            view.wait_for_selector('img[alt$="设计封面"]', timeout=3000)
+            image.evaluate("img => img.decode()")
+            self.assertTrue(image.get_attribute("src").startswith("data:image/svg+xml;"))
+            preview.close()
             browser.close()
