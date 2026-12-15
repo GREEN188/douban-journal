@@ -42,6 +42,23 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(build.aggregate([row, wish], ["music"]), {"music":{0:1}})
         self.assertEqual(row["date"], "")
 
+    def test_calendar_tags_do_not_affect_topics_pairs_or_calendar_counts(self):
+        book = build.normalize(dict(title="浅滩笔记", status="collect", date="2025-03-04",
+                              tags=["2024", "２０２３年", "2025年2月", "2025-03-04", "推理", "80年代文学"]), "book")
+        film = build.normalize(dict(title="窗台", status="wish", tags="2024;待分类;推理"), "movie")
+        other = build.normalize(dict(title="灯光", tags=["2024年度"]), "movie", True)
+        self.assertEqual(book["tags"], ["推理", "80年代文学"])
+        self.assertEqual(book["indexTags"], ["2024", "２０２３年", "2025年2月", "2025-03-04"])
+        self.assertEqual(film["tags"], ["推理"])
+        self.assertEqual(other["tags"], [])
+        self.assertEqual(build.separate_topics(book), book)
+        self.assertEqual(build.double_features([book, film])[0]["theme"], "共同标签 · 推理")
+        page = build.annual([book], ["book"], [], False)
+        report = json.JSONDecoder().raw_decode(page.split("const report=", 1)[1])[0]
+        self.assertEqual(report["years"], [2025])
+        self.assertEqual(report["items"][0]["tags"], book["tags"])
+        self.assertNotIn("indexTags", report["items"][0])
+
     def test_repository_guard(self):
         with TemporaryDirectory() as tmp:
             repo = Path(tmp)

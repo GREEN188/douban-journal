@@ -64,6 +64,25 @@ def labels(row):
     return list(dict.fromkeys(result))[:20]
 
 
+# A personal filing date is searchable, but is not a genre or a marking date.
+CALENDAR_TAG = re.compile(
+    r"#?\s*[12]\d{3}(?:年度?|年\d{1,2}月(?:\d{1,2}日)?|[-./]\d{1,2}(?:[-./]\d{1,2})?)?"
+)
+
+
+def separate_topics(row):
+    topics, other = [], list(row.get("indexTags", []))
+    for tag in row["tags"]:
+        value = unicodedata.normalize("NFKC", tag).strip()
+        if CALENDAR_TAG.fullmatch(value) or value in {"待分类", "未分类"}:
+            other.append(tag)
+        else:
+            topics.append(tag)
+    if not other:
+        return row
+    return dict(row, tags=topics, indexTags=list(dict.fromkeys(other)))
+
+
 def date_of(row):
     text = field(row, "date", "marked_at", "markedAt", "日期", "标记日期")
     match = re.match(r"^((?:19|20)\d\d)(?:[-/.年](\d{1,2})(?:[-/.月](\d{1,2}))?)?(?=$|[ T年月日])", text)
@@ -93,10 +112,11 @@ def normalize(row, kind, candidate=False):
     key = kind + ":" + (subject or hashlib.sha256(name.encode()).hexdigest()[:20])
     rating = field(row, "my_rating", "我的评分", "rating", "评分")
     stars = int(float(rating)) if re.fullmatch(r"[1-5](?:\.0+)?", rating) else 0
-    return dict(kind=kind, key=key, name=name, title=title, status=status,
+    item = dict(kind=kind, key=key, name=name, title=title, status=status,
                 date="" if candidate else date_of(row), tags=labels(row),
                 creator=field(row, "creator", "author", "director", "artist", "作者", "导演", "歌手"),
                 stars=stars if status == "collect" else 0)
+    return separate_topics(item)
 
 
 def demo():

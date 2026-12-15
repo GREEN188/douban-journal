@@ -89,7 +89,8 @@ def previous_rows(path, kinds):
             data, digest = cached[folder]
             if digest != entry["digest"] or kind not in data["kinds"]:
                 raise Stopped(RECHECK)
-            result[kind] = [row for row in data["rows"] if row["kind"] == kind]
+            # Older snapshots kept year labels in tags, including on untouched pages.
+            result[kind] = [build.separate_topics(row) for row in data["rows"] if row["kind"] == kind]
         except (OSError, KeyError, TypeError, ValueError):
             raise Stopped(RECHECK)
     return result

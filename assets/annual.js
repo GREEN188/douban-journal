@@ -80,7 +80,7 @@ function topGenres(rows,ranking) {
   }
   if(!ranking.length)section.append(node('p','empty','这一年导入的作品没有题材标签。'));
   const untagged=rows.filter(r=>!r.tags.length).length;
-  if(untagged)section.append(small(untagged+' 项没有标签'));
+  if(untagged)section.append(small(untagged+' 项没有题材标签'));
   return section;
 }
 function favorites(rows) {

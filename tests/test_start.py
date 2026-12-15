@@ -106,6 +106,22 @@ class AutoTests(unittest.TestCase):
             with self.assertRaisesRegex(start.Stopped, "完整核对"):
                 start.previous_rows(path, ["movie"])
 
+    def test_older_tail_keeps_year_tags_only_in_the_index(self, _):
+        with TemporaryDirectory() as temp, patch.object(Path, "home", return_value=Path(temp)):
+            path = start.index_path(OWNER)
+            folder = path.parent.parent/dt.datetime(2025, 1, 1).strftime("%Y%m%d-%H%M%S")
+            folder.mkdir(parents=True)
+            old = [start.build.normalize(dict(id=str(n), title="白塔", status="collect"), "book")
+                   for n in (12, 13)]
+            old[1]["tags"] = ["2024", "科幻"]
+            (folder/"private.html").write_text(start.build.personal(old, ["book"], [], False), encoding="utf-8")
+            start.remember_report(path, folder, ["book"])
+            cached = {r["key"]: r for r in start.previous_rows(path, ["book"])["book"]}
+            page = self.read(sample(range="1-1 / 2", next=LIST+"?start=1"), previous=cached)
+            merged = start.merge_recent({"collect": page}, {"collect": cached})
+            self.assertEqual(merged[1]["tags"], ["科幻"])
+            self.assertEqual(merged[1]["indexTags"], ["2024"])
+
     def test_thumbnail_scope_and_missing_images(self, _):
         valid = "https://img1.doubanio.com/view/photo/s_ratio_poster/public/p42.webp"
         response = Mock(status=200, url=valid)
@@ -234,7 +250,7 @@ class BrowserTests(unittest.TestCase):
                 path = f"subject/{number}/"
                 link = f'<a href="/{path}?from=list"><em>晴屿笔记 {number}</em></a>'
                 details = ('<span class="rating5-t"></span><span class="date">2025-04-15 读过</span>'
-                           '<span class="tags">标签: 航海 漫画</span><p class="comment">PrivateReview</p>')
+                           '<span class="tags">标签: 2022 航海 漫画</span><p class="comment">PrivateReview</p>')
                 total = 2 if book and not wish else 1
                 pos = 2 if second else 1
                 body = f'<span class="subject-num">{pos}-{pos} / {total}</span>'
@@ -304,5 +320,16 @@ class BrowserTests(unittest.TestCase):
             view.wait_for_selector('.pick img[alt$="设计封面"]', timeout=3000)
             image.evaluate("img => img.decode()")
             self.assertTrue(image.get_attribute("src").startswith("data:image/svg+xml;"))
+            self.assertEqual(view.locator("button.topic").count(), 2)
+            self.assertEqual(view.locator('select[aria-label="题材"] option').all_text_contents(),
+                             ["全部题材", "航海", "漫画"])
+            view.locator("button.topic").filter(has_text="漫画").click()
+            self.assertIn("漫画", view.locator(".pick p").inner_text())
+            view.get_by_role("button", name="作品索引").click()
+            view.get_by_label("标签", exact=True).select_option("2022")
+            self.assertEqual(view.locator("#library article").count(), 3)
+            self.assertIn("2022", view.locator("#library article").first.inner_text())
+            view.goto((output/"annual.html").as_uri())
+            self.assertEqual(view.locator(".genres .rank span").all_text_contents(), ["航海", "漫画"])
             preview.close()
             browser.close()
