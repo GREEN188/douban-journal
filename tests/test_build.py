@@ -87,11 +87,29 @@ class JournalTests(unittest.TestCase):
                 item("book", "小镇", date="2025-03"), item("movie", "塔", date="2025-03-18"),
                 item("book", "树影"), item("book", "第五页"), item("movie", "雨中")]
         pairs = build.double_features(rows)
-        self.assertEqual([p["theme"] for p in pairs], ["共同标签 · 航海", "2025-03 · 同月标记", "自由配对"])
+        self.assertEqual([p["theme"] for p in pairs], ["共同标签 · 航海"])
         self.assertEqual(pairs[0]["movie"], film["key"])
-        for kind in ("book", "movie"):
-            self.assertEqual(len({p[kind] for p in pairs}), 3)
+        self.assertEqual(pairs[0]["title"], "从五星图书到想看的电影")
         self.assertNotIn("book:21", [p["book"] for p in pairs])
+
+    def test_pair_evidence_and_supplements(self):
+        def pair(b, f):
+            return build.double_features([build.normalize(dict(title=k, status="collect") | r, k)
+                                          for k, r in [("book", b), ("movie", f)]])
+
+        for signal, expected in [({"adaptation":"码头"}, "原著与改编"), ({"moods":["晴朗"]}, "相似气质"),
+                                 ({"themes":["远行"]}, "共同标签 · 远行")]:
+            self.assertEqual(pair(signal, signal)[0]["theme"], expected)
+            self.assertEqual(pair(signal, dict(signal, rating=1)), [])
+        self.assertFalse(pair({"tags":["经典"]}, {"tags":["经典"]}))
+        self.assertFalse(pair({"contrast":"去留"}, {"contrast":"去留"}))
+        sides = [dict(contrast="去留", viewpoint=v) for v in ("留下", "离开")]
+        self.assertEqual(pair(*sides)[0]["theme"], "观点对照")
+        self.assertEqual(pair(dict(tags="山林", status="wish"), dict(tags="山林", rating=5))[0]["title"],
+                         "从五星电影到想读的书")
+        film = build.normalize(dict(title="月岛", minutes=88, runtimeSource="https://example.org/time?private"), "movie", True)
+        self.assertEqual(film["minutes"], 88)
+        self.assertNotIn("runtimeSource", film)
 
     def test_annual_limits_fields_and_escapes_html(self):
         title = "A</script><script>bad()</script>"

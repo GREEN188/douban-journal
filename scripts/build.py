@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import sys
 import unicodedata
+from urllib.parse import urlsplit
 from collections import Counter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,6 +117,23 @@ def normalize(row, kind, candidate=False):
                 date="" if candidate else date_of(row), tags=labels(row),
                 creator=field(row, "creator", "author", "director", "artist", "作者", "导演", "歌手"),
                 stars=stars if status == "collect" else 0)
+    if subject:
+        item["subject"] = subject
+    for key in ("work", "adaptation", "reason"):
+        if field(row, key):
+            item[key] = field(row, key)[:300]
+    for key in ("themes", "moods"):
+        values = labels({"tags": row.get(key)})
+        if values:
+            item[key] = separate_topics({"tags": values})["tags"]
+    minutes = field(row, "minutes", "片长")
+    if kind == "movie" and re.fullmatch(r"[1-9]\d{0,3}", minutes):
+        item["minutes"] = int(minutes)
+        source = field(row, "runtimeSource")
+        if re.fullmatch(r"https://[a-zA-Z0-9.-]+/[^\s?#\\]*", source) and urlsplit(source).hostname:
+            item["runtimeSource"] = source
+    if field(row, "contrast", "opposingView") and field(row, "viewpoint"):
+        item.update(contrast=field(row, "contrast", "opposingView")[:60], viewpoint=field(row, "viewpoint")[:100])
     return separate_topics(item)
 
 
@@ -143,6 +161,10 @@ def demo():
         for j in range(9):
             rows.append(normalize(dict(title=("云上的邮局", "灯塔的第七夜", "雨天的铜管")[k]+f" {j+1}",
                                        tags=[genres[j%4]], status="wish"), kind))
+    for i, row in enumerate(r for r in rows if r["kind"] == "movie" and r["status"] == "wish"):
+        row["minutes"] = (84, 108, 139)[i % 3]
+    for kind, title, topic in (("book", "拾潮日记", "航海"), ("movie", "港湾以北", "航海")):
+        rows.append(normalize(dict(title=title, tags=[topic], minutes=88), kind, True))
     return rows
 
 
@@ -188,18 +210,30 @@ def collect(args):
               "覆盖未核实" if kind in warnings else "未检测到导出缺页标记")
     if not rows:
         raise ValueError("没有可用记录；可用 --demo 测试")
+    result = list(rows.values())
     if args.candidates:
-        names = {(r["kind"],r["name"]) for r in rows.values()}
-        for item in read_rows(args.candidates)[0]:
-            if not isinstance(item, dict) or item.get("kind") not in kinds:
-                continue
-            r = normalize(item,item["kind"],True)
-            if r and r["key"] not in rows and (r["kind"],r["name"]) not in names:
-                names.add((r["kind"],r["name"]))
-                rows[r["key"]] = r
+        add_candidates(result, kinds, args.candidates)
     if args.covers:
-        assets(args.covers, rows.values())
-    return list(rows.values()), kinds, warnings
+        assets(args.covers, result)
+    return result, kinds, warnings
+
+
+def add_candidates(rows, kinds, path):
+    items = (normalize(item, item["kind"], True) for item in read_rows(path)[0]
+             if isinstance(item, dict) and item.get("kind") in kinds)
+    append_unlisted(rows, items)
+
+
+def append_unlisted(rows, candidates):
+    def identities(r):
+        return {(r["kind"], k, r[k]) for k in ("key", "name", "work") if r.get(k)}
+
+    known = {item for row in rows for item in identities(row)}
+    for r in candidates:
+        if r and known.isdisjoint(identities(r)):
+            known.update(identities(r))
+            rows.append(r)
+
 
 def document(title, body, script="", extra_css=""):
     css = (ASSETS / "journal.css").read_text(encoding="utf-8")
@@ -216,46 +250,80 @@ def document(title, body, script="", extra_css=""):
             ('<script>'+script+'</script>' if script else '')+'</body></html>')
 
 
-def double_features(rows):
-    """Pair only journal entries, never outside candidates or inferred genres."""
-    def shelf(kind):
-        items = [r for r in rows if r["kind"] == kind and r["status"] != "outside"]
-        return sorted(items, key=lambda r: (r["stars"] >= 4, r["status"] == "wish",
-                                            r["stars"], r["date"]), reverse=True)
+def double_features(rows, curated=()):
+    """Build an evidence-backed shortlist. Never pair by date or title alone."""
+    def identities(r):
+        return {(r["kind"], typ, r[typ]) for typ in ("name", "work") if r.get(typ)}
 
-    books, films = shelf("book"), shelf("movie")
-    pairs, topics = [], set()
-    prompts = [
-        ("从纸页到银幕", "书里哪一段最适合拍成长镜头？电影里又有哪个画面，值得写成一页文字？"),
-        ("换个主角", "如果让书里的主角走进这部电影，故事会从哪一刻开始不同？"),
-        ("两种结尾", "合上书和看完片尾时，哪一种余味留得更久？"),
-    ]
-    while books and films and len(pairs) < len(prompts):
-        # Index one side on each pass instead of building every possible pair.
-        by_tag, by_month, wishes = {}, {}, {}
-        for film in films:
-            for tag in film["tags"]:
-                by_tag.setdefault(tag, film)
-                if film["status"] == "wish":
-                    wishes.setdefault(tag, film)
-            if len(film["date"]) >= 7:
-                by_month.setdefault(film["date"][:7], film)
-        title, note = prompts[len(pairs)]
-        match = next(((b, t) for b in books for t in b["tags"]
-                      if t in by_tag and t not in topics), None)
-        if match:
-            book, topic = match
-            film = wishes.get(topic, by_tag[topic]) if book["status"] == "collect" else by_tag[topic]
-            topics.add(topic)
-            theme = f"共同标签 · {topic}"
-        else:
-            book = next((b for b in books if b["date"][:7] in by_month), books[0])
-            month = book["date"][:7]
-            film = by_month.get(month, films[0])
-            theme = f"{month} · 同月标记" if month in by_month else "自由配对"
-        pairs.append(dict(book=book["key"], movie=film["key"], theme=theme, title=title, note=note))
-        books = [r for r in books if r["name"] != book["name"]]
-        films = [r for r in films if r["name"] != film["name"]]
+    def signals(row):
+        for key in ("adaptation", "contrast"):
+            if row.get(key):
+                yield key, row[key]
+        for key in ("themes", "tags", "moods"):
+            for tag in row.get(key, []):
+                if tag not in {"剧情", "经典", "电影", "图书", "动画", "漫画", "文学小说", "小说", "文学"}:
+                    yield key, tag
+
+    eligible = {r["key"]: r for r in rows if r["kind"] in ("book", "movie")
+                and r["status"] != "outside" and r["stars"] not in (1, 2)}
+    used, topics, pairs = set(), set(), []
+
+    def add(book, movie, item):
+        ids = identities(book) | identities(movie)
+        if used.isdisjoint(ids):
+            used.update(ids)
+            pairs.append(item)
+
+    for item in curated:
+        if len(pairs) >= 6:
+            break
+        if item["book"] in eligible and item["movie"] in eligible:
+            add(eligible[item["book"]], eligible[item["movie"]], item)
+    # Keep a few representatives per signal and status; don't compare every book with every film.
+    ordered = sorted(eligible.values(), key=lambda r: (r["stars"], r["date"]), reverse=True)
+    films = {}
+    for film in ordered:
+        if film["kind"] == "movie":
+            for signal in signals(film):
+                group = films.setdefault(signal, {}).setdefault(film["status"], [])
+                if len(group) < 6:
+                    group.append(film)
+    candidates = []
+    for book in ordered:
+        if book["kind"] != "book":
+            continue
+        for signal in signals(book):
+            key, topic = signal
+            for group in films.get(signal, {}).values():
+                for film in group:
+                    if key == "contrast" and book["viewpoint"] == film["viewpoint"]:
+                        continue
+                    score = {"adaptation": 40, "contrast": 35, "themes": 10, "moods": 5, "tags": 0}[key]
+                    score += book["stars"] + film["stars"] + 8 * ((book["status"] == "wish") != (film["status"] == "wish"))
+                    candidates.append((score, key, topic, book, film))
+    for _, key, topic, b, f in sorted(candidates, key=lambda c: c[0], reverse=True):
+        if len(pairs) >= 6:
+            break
+        if topic in topics or not used.isdisjoint(identities(b) | identities(f)):
+            continue
+        topics.add(topic)
+        theme = "共同标签 · " + topic
+        title = "同一主题，两种视角"
+        note = f"《{b['title']}》与《{f['title']}》都标有「{topic}」。书里哪段文字，和电影里的哪一幕最能互相回应？"
+        if key == "adaptation":
+            theme, title = "原著与改编", "从文字到镜头"
+            note = f"《{b['title']}》和《{f['title']}》有明确的改编关系。哪一处删改让你对人物有了不同的理解？"
+        elif key == "contrast":
+            theme, title = "观点对照", topic
+            note = f"《{b['title']}》：{b['viewpoint']}。而《{f['title']}》：{f['viewpoint']}。你更认同哪一边？"
+        elif key == "moods":
+            theme, title = "相似气质", topic
+            note = f"两部作品都标注了「{topic}」。试着对照《{b['title']}》的文字节奏和《{f['title']}》的镜头节奏。"
+        elif b["stars"] == 5 and f["status"] == "wish":
+            title = "从五星图书到想看的电影"
+        elif f["stars"] == 5 and b["status"] == "wish":
+            title = "从五星电影到想读的书"
+        add(b, f, dict(book=b["key"], movie=f["key"], theme=theme, title=title, note=note))
     return pairs
 
 

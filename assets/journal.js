@@ -38,13 +38,36 @@ const nameOf=r=>r.status==='outside'?'清单外候选':labels[r.kind][1+['collec
 const allTags=r=>r.indexTags?[...r.tags,...r.indexTags]:r.tags;
 const tagNames=(items,read=r=>r.tags)=>[...new Set(items.flatMap(read))];
 const db=rows.filter(r=>r.status!=='outside');
-let year='',month='',topic='',source='',offset=0,more=false,backY=0;
-let kind=kinds[0],status='',query='',filterTag='',sort='date';
+let year='',month='',topic='',more=false,backY=0,showFilters=false;
+let kind=kinds[0],status='',query='',filterTag='',sort='date',recordYear='',stars='';
+const preferences=Object.fromEntries(kinds.map(k=>[k,{topic:'',source:'',mood:'',minutes:'',offset:0}]));
 const totals=box('stats'),timeline=box(''),topics=box(''),recommend=box(''),recent=box(''),reviews=box('');
-const years=fold('历年足迹'),taste=fold('题材偏好','已完成'),tonight=fold(kinds.length===3?'今晚书影音':'今晚推荐','Tonight’s picks');
+const years=fold('历年足迹'),taste=fold('题材偏好','已完成'),tonight=fold(kinds.length===3?'今晚书影音':kinds.length===2?'今晚书影':'今晚推荐','Tonight’s picks');
 const period=fold('年度手记','',false);
-const controls=box('filters');
-const filters=fold('筛选','',false);
+const trends=fold('兴趣变化','年度对比',false),log=fold('书影记录与备份','',false);
+const notice=el('p','notice');
+notice.setAttribute('role','status');
+let noticeTimer;
+function notify(text){
+  notice.textContent=text;
+  clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(()=>notice.textContent='',3200);
+}
+function labelled(label,input){
+  return el('label','',el('span','',label),input);
+}
+function external(url,label){
+  const a=el('a','work-link',label);
+  a.href=url;
+  a.target='_blank';
+  a.rel='noopener noreferrer';
+  return a;
+}
+function workTitle(r){
+  const id=r.subject||r.key.split(':')[1];
+  return /^\d+$/.test(id)&&id.length<20&&Object.hasOwn(labels,r.kind)
+    ?external('https://'+r.kind+'.douban.com/subject/'+id+'/',r.title):r.title;
+}
 const marks=fold('我的评分','',false);
 const last=fold('最近标记');
 const filtersByKind={};
@@ -61,13 +84,20 @@ function changeMark(row,edit) {
   }
 }
 const storageID='douban-journal-v1:'+location.pathname+':';
+const reflections=new Map();
+function validMark(m){
+  return m?.status==='collect'&&Number.isInteger(m.stars)&&m.stars>=0&&m.stars<=5
+    &&typeof m.note==='string'&&typeof m.date==='string'&&/^(?:\d{4}(?:-\d\d(?:-\d\d)?)?)?$/.test(m.date);
+}
 for(const r of rows){
   try{
+    const answer=localStorage.getItem(storageID+'reflection:'+r.key);
+    if(answer)reflections.set(r.key,answer);
     const edit=JSON.parse(localStorage.getItem(storageID+r.key));
-    if(edit && edit.status==='collect' && Number.isInteger(edit.stars) && edit.stars>=0 && edit.stars<=5
-      && typeof edit.note==='string' && /^(?:\d{4}(?:-\d\d(?:-\d\d)?)?)?$/.test(edit.date)){
-      stored.set(r.key,edit);
-      changeMark(r,edit);
+    if(validMark(edit)){
+      const mark={status:'collect',stars:edit.stars,date:edit.date,note:edit.note};
+      stored.set(r.key,mark);
+      changeMark(r,mark);
     }
   }catch{/* Browsing still works without storage. */}
 }
@@ -103,18 +133,46 @@ function editor(row){
       if(reset)stored.delete(row.key);else stored.set(row.key,edit);
       changeMark(row,reset?{}:edit);
       render();
+      notify(reset?'已撤销本地修改':'已保存在本机');
       if(!library.hidden)showLibrary(false);
     };
     const actions=box('actions',button('保存',()=>save(false),'','check'));
     if(stored.has(row.key))actions.append(button('撤销本地修改',()=>save(true)));
+    actions.append(button('取消',()=>node.open=false));
     node.replaceChildren(node.firstChild,box('fields',date,rating),note,msg,actions);
   };
   return node;
 }
+function reflection(r){
+  const node=fold(({book:'写读后感',movie:'写观后感',music:'写听后感'})[r.kind],'',false);
+  node.className='editor reflection';
+  const question=r.kind==='book'?'哪一段文字让你想停下来，再读一遍？':
+    r.kind==='movie'?'闭上眼睛，最先浮现的是哪一个镜头？':'哪一刻最打动你？';
+  const field=el('textarea',''),hint=tag('');
+  field.ariaLabel='我的随笔';
+  node.ontoggle=()=>{
+    if(node.open)field.value=reflections.get(r.key)||'';
+    else if(log.contains(node)&&hint.textContent)drawLog();
+  };
+  field.oninput=()=>{
+    const key=storageID+'reflection:'+r.key;
+    try{
+      if(field.value)localStorage.setItem(key,field.value);else localStorage.removeItem(key);
+      if(field.value)reflections.set(r.key,field.value);else reflections.delete(r.key);
+      hint.textContent='已自动保存到本机';
+      if(!log.contains(field))drawLog();
+      else download.disabled=false;
+    }catch{hint.textContent='未能保存，请保留原文。'}
+  };
+  node.append(el('p','',r.prompt||question),field,hint);
+  return node;
+}
 function entry(row,showAllTags=false){
+  const tags=showAllTags?allTags(row).map(t=>t+' · '+(row.indexTags?.includes(t)?'个人标记':row.sources?.[t]||'导入标签')):row.tags;
   return el('article','entry',box('row',tag(row.date||'未标日期'),el('span',row.kind,nameOf(row)),
-    el('b','',row.title),tag(row.stars?'★ '+row.stars:'')),
-    tag([row.creator,...(showAllTags?allTags(row):row.tags)].filter(Boolean).join(' · ')),editor(row));
+    el('b','',workTitle(row)),tag(row.stars?'★ '+row.stars:'')),
+    tag([row.creator,...tags].filter(Boolean).join(' / ')),
+    ...(row.status==='collect'||reflections.has(row.key)?[reflection(row)]:[]),editor(row));
 }
 function list(items,n=5,showAllTags=false){
   const node=box('list');
@@ -139,8 +197,9 @@ const bars=(counts,max)=>box('bars',...counts.map((n,i)=>{
 }));
 function drawChart(){
   const dates=completed.filter(r=>r.date).map(r=>r.date.slice(0,4));
-  const series=[...new Set(dates)].sort().map(y=>({y,counts:kinds.map(k=>sum(completed.filter(r=>r.date.startsWith(y)),k))}));
-  if(!dates.includes(year))year=dates[0]||'';
+  const range=dates.length?Array.from({length:Number(dates[0])-Number(dates.at(-1))+1},(_,i)=>String(Number(dates.at(-1))+i)):[];
+  const series=range.map(y=>({y,counts:kinds.map(k=>sum(completed.filter(r=>r.date.startsWith(y)),k))}));
+  if(!range.includes(year))year=dates[0]||'';
   const max=Math.max(1,...series.flatMap(s=>s.counts));
   const plot=box('plot',...series.map(({y,counts})=>{
     const column=button('',()=>{
@@ -151,7 +210,11 @@ function drawChart(){
     column.replaceChildren(bars(counts,max),el('span','',y));
     return column;
   }));
-  timeline.replaceChildren(plot,tag('按标记年份统计 · 未标年份 '+(completed.length-dates.length)+' 条'));
+  timeline.replaceChildren(plot,tag('按标记年份统计'));
+  for(const k of kinds){
+    const n=completed.filter(r=>r.kind===k&&!r.date).length;
+    if(n)timeline.append(button(labels[k][0]+'未标日期 '+n,()=>openIndex(k,'collect','undated'),'text','arrow-up-right'));
+  }
   period.hidden=!year;
   if(!year)return;
   const all=completed.filter(r=>r.date.startsWith(year));
@@ -164,7 +227,7 @@ function drawChart(){
     return b;
   }));
   period.firstChild.firstChild.textContent=year+' 年手记';
-  period.querySelector('small').textContent=kinds.map(k=>labels[k][1]+' '+sum(selected,k)+' '+labels[k][4]).join(' · ');
+  period.querySelector('small').textContent=kinds.map(k=>labels[k][1]+' '+sum(selected,k)+' '+labels[k][4]).join(' · ')+' · 五星 '+selected.filter(r=>r.stars===5).length;
   period.replaceChildren(period.firstChild,months,list(selected));
 }
 function drawTopics(){
@@ -173,7 +236,7 @@ function drawTopics(){
   const max=Math.max(1,...series.flatMap(s=>s.counts));
   const buttons=series.map(({t,counts})=>{
     const b=button(t,()=>{
-      topic=topic===t?'':t;offset=0;tonight.open=true;
+      selectTopic(topic===t?'':t);tonight.open=true;
       drawTopics();drawPicks();
     },'topic');
     b.setAttribute('aria-pressed',topic===t);
@@ -188,8 +251,53 @@ function drawTopics(){
   if(buttons.length>6)topics.append(extra);
   if(!buttons.length)topics.append(tag('暂无题材标签。年份等标记可在作品索引中查找。'));
 }
-function score(item){
-  return item.tags.reduce((total,t)=>total+(filtersByKind[item.kind].get(t)||0),0);
+const moods={
+  book:{轻松翻翻:['漫画','短篇小说','绘本','散文随笔'],走进内心:['心理学','心理治疗','哲学与思想'],
+    换个世界:['科幻','奇幻','鬼怪','思想实验'],看看人生:['纪实与社会','女性处境','传记','亲情与家庭'],解个谜:['悬疑推理','推理','犯罪']},
+  movie:{轻松一点:['喜剧','歌舞'],温暖治愈:['家庭','亲情与家庭','成长'],想动脑:['思想实验','科幻','悬疑推理','悬疑'],慢下来:['纪录片','爱情']}
+};
+const general=new Set(['剧情','文学','电影','图书','小说','经典']);
+const traits=r=>[...new Set([...r.tags,...(r.themes||[])])].filter(t=>!general.has(t));
+const identities=r=>['name:'+r.name,...(r.work?['work:'+r.work]:[])];
+function profile(k){
+  const all=completed.filter(r=>r.kind===k);
+  const totals=new Map(),recent=new Set(),anchors=new Map(),seen=new Set();
+  const add=(map,key,delta)=>map.set(key,(map.get(key)||0)+delta);
+  for(const r of all){
+    for(const t of traits(r)){
+      seen.add(t);
+      if(!r.stars)continue;
+      add(totals,t,r.stars-3);
+      if(r.stars>=4){
+        const list=anchors.get(t)||[];
+        if(list.length<6)list.push(r);
+        anchors.set(t,list);
+      }
+    }
+  }
+  for(const r of all.filter(r=>r.date&&r.stars>=4).slice(0,12))for(const t of traits(r))recent.add(t);
+  return {totals,anchors,recent,seen};
+}
+function rank(r,p){
+  const {totals,anchors,recent,seen}=filtersByKind[r.kind],tags=traits(r);
+  const mean=fn=>tags.reduce((sum,t)=>sum+fn(t),0)/Math.max(1,tags.length);
+  // Bounded mean and Jaccard similarity avoid rewarding a long list of tags.
+  const affinity=mean(t=>Math.tanh((totals.get(t)||0)/4));
+  let similar=0,anchor;
+  for(const a of new Set(tags.flatMap(t=>anchors.get(t)||[]))){
+    const other=traits(a),shared=other.filter(t=>tags.includes(t));
+    const value=shared.length/(tags.length+other.length-shared.length)*(a.stars/5);
+    if(value>similar){similar=value;anchor={row:a,tag:shared.includes(p.topic)?p.topic:shared[0]}}
+  }
+  const mood=p.mood?(r.moods?.includes(p.mood)?1:0.5+0.5*mean(t=>Number(moods[r.kind][p.mood].includes(t)))):0;
+  const recentMatch=mean(t=>Number(recent.has(t)));
+  const discovery=seen.size?mean(t=>Number(!seen.has(t))):0;
+  const score=35*affinity+25*similar+20*mood+10*recentMatch+10*discovery;
+  let reason=r.reason;
+  if(!reason&&anchor)reason='你给《'+anchor.row.title+'》打了'+anchor.row.stars+'星，两部作品都涉及「'+anchor.tag+'」。';
+  if(!reason&&p.mood)reason='符合你今晚「'+p.mood+'」的选择。';
+  if(!reason&&discovery)reason='试试你已完成记录中还没有的「'+tags.find(t=>!seen.has(t))+'」。';
+  return {row:r,score,reason:reason||(r.status==='wish'?'从你的'+labels[r.kind][2]+'中挑选。':'来自已导入的清单外候选。')};
 }
 // A small, deterministic print for records with no usable artwork.
 function journalCover(key, title, kind) {
@@ -264,36 +372,113 @@ function coverFor(row) {
   } else fallback();
   return box('cover ' + row.kind, image);
 }
-function picks(k){
-  const alias={漫画:'动画',动画:'漫画',心理学:'心理与关系'};
-  const blocked=new Set(db.filter(r=>r.kind===k&&r.status!=='wish').map(r=>r.name));
-  const available=rows.filter(r=>r.kind===k && ['wish','outside'].includes(r.status)&&!blocked.has(r.name));
-  const t=topic&&!available.some(r=>r.tags.includes(topic))&&available.some(r=>r.tags.includes(alias[topic]))?alias[topic]:topic;
-  const choices=available.filter(r=>(!source||r.status===source)&&(!t||r.tags.includes(t)))
-    .sort((a,b)=>score(b)-score(a)||byDate(a,b)).filter(r=>{
-      if(blocked.has(r.name))return false;
-      blocked.add(r.name);return true;
-    });
-  const group=box('pick-list',el('h3','',labels[k][0]+(t?' · '+t:''),tag(choices.length+' 项')));
-  if(!choices.length) group.append(tag('没有匹配的候选作品。'));
-  for(let i=0;i<Math.min(more?3:1,choices.length);i++){
-    const r=choices[(offset+i)%choices.length];
-    const cover=coverFor(r);
-    const reason=r.tags.filter(x=>filtersByKind[k].get(x)>0).slice(0,2);
-    const origin=r.status==='wish'?'来自'+labels[k][2]:'已导入清单外';
-    group.append(box('pick',box('mat '+k,cover),box('copy',el('span',r.status,origin),
-      el('h3','',r.title),tag(r.creator),el('p','',reason.length?'与你偏爱的「'+reason.join('」「')+'」相关。':r.tags.join(' · ')||'按收藏时间选出。'),editor(r))));
+const alternatives={漫画:'动画',动画:'漫画',心理学:'心理与关系',心理与关系:'心理学',纪录片:'纪实与社会',纪实与社会:'纪录片'};
+function selectTopic(value){
+  topic=value;
+  for(const k of kinds){
+    const p=preferences[k],available=tagNames(rows.filter(r=>r.kind===k&&['wish','outside'].includes(r.status)));
+    p.topic=available.includes(value)?value:available.includes(alternatives[value])?alternatives[value]:value;
+    p.offset=0;
   }
+}
+function picks(k){
+  const p=preferences[k],medium=labels[k][0],all=rows.filter(r=>r.kind===k);
+  const blocked=new Set(all.filter(r=>r.status!=='wish'&&r.status!=='outside').flatMap(identities));
+  const candidates=all.filter(r=>['wish','outside'].includes(r.status)&&!identities(r).some(id=>blocked.has(id)));
+  const available=candidates.filter(r=>!p.source||r.status===p.source);
+  const matches=available.filter(r=>(!p.topic||r.tags.includes(p.topic))
+    &&(!p.minutes||(r.minutes&&r.minutes<=Number(p.minutes)))
+    &&(!p.mood||r.moods?.includes(p.mood)||moods[k][p.mood].some(t=>r.tags.includes(t))));
+  const ranked=matches.map(r=>rank(r,p)).sort((a,b)=>Number(a.row.status==='outside')-Number(b.row.status==='outside')
+    ||b.score-a.score||Number(!!b.row.reason)-Number(!!a.row.reason)||byDate(a.row,b.row));
+  const inside=[],outside=[];
+  for(const item of ranked){
+    const ids=identities(item.row);
+    if(ids.some(id=>blocked.has(id)))continue;
+    ids.forEach(id=>blocked.add(id));
+    (item.row.status==='wish'?inside:outside).push(item);
+  }
+  const choices=[];
+  for(let i=0;i<Math.max(inside.length,outside.length);i++){
+    if(inside[i])choices.push(inside[i]);
+    if(outside[i])choices.push(outside[i]);
+  }
+  const bar=box('pick-controls');
+  const field=(key,label,options,empty='不限')=>{
+    const input=select(medium+label,[['',empty],...options],p[key],v=>{
+      p[key]=v;p.offset=0;
+      if(key==='topic'){topic='';drawTopics()}
+      drawPicks(k);
+      recommend.querySelector('.pick-list.'+k+' [data-key="'+key+'"]')?.focus({preventScroll:true});
+    });
+    input.dataset.key=key;
+    bar.append(labelled(label,input));
+  };
+  if(k==='movie')field('minutes','最多时长',['90','120','150'].map(n=>[n,n+' 分钟']));
+  if(moods[k])field('mood','心情',Object.keys(moods[k]).map(m=>[m,m]));
+  field('topic','题材',[...new Set([...tagNames(all),p.topic])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh-CN')).map(t=>[t,t]));
+  field('source','来源',[['wish','来自'+labels[k][2]],['outside','清单外推荐']],'全部');
+  const unit=labels[k][4];
+  const stats=tag('共 '+choices.length+' '+unit+' · '+labels[k][2]+' '+inside.length+' '+unit+' · 清单外 '+outside.length+' '+unit);
+  const group=box('pick-list '+k,el('h3','',medium+(p.topic?' · '+p.topic:'')),bar,stats);
+  group.ariaLabel=medium+'推荐';
+  if(!choices.length){
+    const empty=p.source==='outside'&&!available.length?'还没有导入清单外候选。':
+      p.minutes&&!available.some(r=>r.minutes)?'当前来源没有已知片长。':'没有符合全部条件的作品。';
+    group.append(el('p','empty',empty));
+  }
+  const n=more?3:1;
+  if(choices.length<=n)p.offset=0;
+  for(let i=0;i<Math.min(n,choices.length);i++){
+    const {row:r,reason}=choices[(p.offset+i)%choices.length];
+    const origin=r.status==='wish'?'来自'+labels[k][2]:partial.includes(k)?'清单外 · 待核对':'清单外推荐';
+    const detail=tag([r.creator,...r.tags.slice(0,2)].filter(Boolean).join(' · '));
+    if(k==='movie'){
+      detail.replaceChildren(r.minutes?r.minutes+' 分钟':'片长未核对');
+      if(r.minutes)detail.append(' · ',r.runtimeSource?external(r.runtimeSource,'片长来源'):'本机资料');
+    }
+    group.append(box('pick',box('mat '+k,coverFor(r)),box('copy',el('span',r.status,origin),
+      el('h3','',workTitle(r)),detail,el('p','',reason),editor(r))));
+  }
+  if(k==='movie')group.append(el('small','runtime',available.filter(r=>r.minutes).length+' 部有片长资料，限时筛选排除未知片长。'));
   return group;
 }
-function drawPicks(){
-  const shelf=box('shelf',...kinds.map(picks));
-  const refresh=button('换一组',()=>{offset+=more?3:1;drawPicks()},'text','refresh-cw');
-  const bar=box('actions',refresh,button(more?'收起更多':'展开更多',()=>{more=!more;drawPicks()},'text','chevron-down'));
-  if(topic)bar.prepend(button(topic+' ×',()=>{topic='';offset=0;drawTopics();drawPicks()},'text'));
-  controls.replaceChildren(select('推荐来源',[['','全部来源'],['wish','愿望单'],['outside','清单外']],source,v=>{source=v;offset=0;drawPicks()}),
-    select('题材',[['','全部题材'],...tagNames(rows).map(t=>[t,t])],topic,v=>{topic=v;offset=0;drawTopics();drawPicks()}));
-  recommend.replaceChildren(bar,shelf);
+const tune=button('筛选',()=>{
+  showFilters=!showFilters;
+  tonight.open=true;
+  recommend.querySelector('.shelf').classList.toggle('filtering',showFilters);
+  tune.setAttribute('aria-expanded',showFilters);
+  tune.setAttribute('aria-pressed',showFilters);
+},'text','list-filter');
+const swap=button('换一组',()=>{
+  for(const p of Object.values(preferences))p.offset+=more?3:1;
+  drawPicks();
+},'text','refresh-cw');
+const focusTags=box('focus-tags');
+const pickActions=box('pick-actions',tune,swap);
+tonight.classList.add('tonight');
+tonight.firstChild.lastChild.before(pickActions);
+function drawPicks(changedKind){
+  tune.setAttribute('aria-expanded',showFilters);
+  tune.setAttribute('aria-pressed',showFilters);
+  focusTags.replaceChildren();
+  for(const k of kinds){
+    const p=preferences[k];
+    const values=[p.mood,p.topic,p.minutes&&p.minutes+' 分钟内',p.source==='wish'?labels[k][2]:p.source?'清单外':''].filter(Boolean);
+    if(values.length)focusTags.append(tag(labels[k][0]+' · '+values.join(' / ')));
+  }
+  if(focusTags.childElementCount)focusTags.append(button('清除筛选',()=>{
+    for(const p of Object.values(preferences))Object.assign(p,{mood:'',source:'',topic:'',minutes:'',offset:0});
+    topic='';drawTopics();drawPicks();
+  },'text'));
+  if(changedKind){
+    recommend.querySelector('.pick-list.'+changedKind).replaceWith(picks(changedKind));
+    return;
+  }
+  const shelf=box('shelf'+(showFilters?' filtering':''),...kinds.map(picks));
+  const expand=button(more?'收起推荐':'展开更多',()=>{more=!more;drawPicks()},'text expand','chevron-down');
+  expand.setAttribute('aria-expanded',more);
+  recommend.replaceChildren(focusTags,shelf,expand);
 }
 const dual=fold('书影双拼','Double feature');
 const pairStory=box('pair-story'),pairArt=box('pair-art'),counter=tag('');
@@ -314,61 +499,188 @@ pairStory.setAttribute('aria-live','polite');
 dual.append(box('pair',box('pair-copy',pager,pairStory),pairArt));
 function drawPair(){
   const pair=pairItems[pairIndex];
-  if(!pair)return;
+  if(!pair){
+    pairStory.replaceChildren(tag('暂时没有可核实的书影关联。'));
+    pairArt.hidden=true;
+    return;
+  }
   const pad=n=>String(n).padStart(2,'0');
   counter.textContent=pad(pairIndex+1)+' / '+pad(pairItems.length);
   pairStory.replaceChildren(tag(pair.theme),el('h3','',pair.title),el('p','',pair.note));
   pairArt.replaceChildren(...[pair.book,pair.movie].map(r=>el('article',r.kind,
     coverFor(r),tag(labels[r.kind][0]+' · '+nameOf(r)+(r.stars?' · ★ '+r.stars:'')),
-    el('h3','',r.title),editor(r))));
+    el('h3','',workTitle(r)),...(r.status==='collect'?[reflection(r)]:[]),editor(r))));
 }
+const categoryGroups={
+  '类型与形式':'科幻 奇幻 漫画 动画 经典 鬼怪 悬疑 推理 悬疑推理 犯罪 恐怖 惊悚 爱情 动作 冒险 喜剧 剧情 短片 纪录片 文学小说 诗歌 戏剧 短篇小说 图像小说 绘本 散文随笔',
+  '想象世界':'太空与文明 思想实验 反乌托邦 妖怪民俗 神话与传说 武侠 时间旅行 机器人与人工智能',
+  '心理与人生':'心理学 成长 创伤与依恋 亲密关系 心理治疗 精神分析 亲情与家庭 家庭 教育与养育 情绪与自我 心理与关系',
+  '时代与社会':'历史 纪实与社会 传记 纪录 女性处境 人物与社会 哲学与思想 社会派推理 历史小说',
+  '知识与生活':'经管与方法 科学与科普 科学思维 写作与叙事 生活与健康 旅行与地理 创作与艺术'
+};
 function showLibrary(reset=true){
   if(library.hidden)backY=scrollY;
   journal.hidden=true;library.hidden=false;
-  const result=box('');
+  const result=box(''),items=db.filter(r=>r.kind===kind),summary=tag('');
   const search=el('input','');search.type='search';search.placeholder='标题、创作者或标签';search.value=query;
-  const filter=()=>{
-    const matches=db.filter(r=>r.kind===kind&&(!status||r.status===status)&&(!filterTag||allTags(r).includes(filterTag))
-      && [r.title,r.creator,...allTags(r)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-    matches.sort(sort==='date'?byDate:(a,b)=>b.stars-a.stars||byDate(a,b));
-    result.replaceChildren(tag(matches.length+' 条记录'),list(matches,24,true));
+  const tags=box('tag-groups');
+  const counts=new Map(),pending=items.filter(r=>!r.tags.length).length;
+  for(const r of items)for(const t of allTags(r))counts.set(t,(counts.get(t)||0)+1);
+  function filter(){
+    const matches=items.filter(r=>(!status||r.status===status)
+      &&(!filterTag||(filterTag==='待分类'?!r.tags.length:allTags(r).includes(filterTag)))
+      &&(!recordYear||(recordYear==='undated'?!r.date:r.date.startsWith(recordYear)))
+      &&(!stars||(r.stars&&(stars==='rated'||r.stars===Number(stars))))
+      &&[r.title,r.creator,...allTags(r)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    matches.sort(sort==='title'?(a,b)=>a.title.localeCompare(b.title,'zh-CN'):sort==='date'?byDate:(a,b)=>b.stars-a.stars||byDate(a,b));
+    const rated=matches.filter(r=>r.stars);
+    const avg=rated.length?' · '+rated.length+' 条有评分，均分 '+(rated.reduce((s,r)=>s+r.stars,0)/rated.length).toFixed(2):'';
+    result.replaceChildren(tag(matches.length+' 条记录'+avg),list(matches,24,true));
+    for(const b of tags.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.tag===filterTag);
+  }
+  const tagButton=t=>{
+    const n=t==='待分类'?pending:t?counts.get(t):items.length;
+    const b=button(t||'全部',()=>{filterTag=t;tagMenu.value=t;filter()},'text');
+    b.dataset.tag=t;b.append(tag(n));return b;
   };
+  const groups=new Map(),topics=new Set(tagNames(items));
+  for(const t of counts.keys()){
+    if(t==='待分类')continue;
+    const group=!topics.has(t)?'个人标记':Object.keys(categoryGroups).find(g=>categoryGroups[g].split(' ').includes(t))||'其他题材';
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push(t);
+  }
+  tags.append(tagButton(''),tagButton('待分类'));
+  for(const [name,values] of groups)tags.append(el('h3','',name),...values.map(tagButton));
+  const tagMenu=select('标签',[['','全部标签'],['待分类','待分类 · '+pending],
+    ...[...counts.keys()].filter(t=>t!=='待分类').map(t=>[t,t+' · '+counts.get(t)])],filterTag,t=>{filterTag=t;filter()});
+  const years=[...new Set(items.map(r=>r.date.slice(0,4)).filter(Boolean))].sort().reverse();
+  const yearMenu=select('标记年份',[['','全部年份'],...years.map(y=>[y,y]),['undated','未标日期']],recordYear,v=>{recordYear=v;filter()});
+  const rating=select('星级',[['','全部星级'],['rated','有评分'],...[5,4,3,2,1].map(n=>[String(n),n+' 星'])],stars,v=>{
+    stars=v;if(v)statusMenu.value=status='collect';filter();
+  });
+  const statusMenu=select('状态',[['','全部状态'],...['collect','wish','do'].map((s,i)=>[s,labels[kind][i+1]])],status,s=>{
+    status=s;if(s==='wish'||s==='do')rating.value=stars='';filter();
+  });
+  summary.textContent=labels[kind][0]+' · '+items.length+' 条 · 待分类 '+pending+' 条';
   search.oninput=()=>{query=search.value;filter()};
   const back=button('回到手账',()=>{library.hidden=true;journal.hidden=false;window.scrollTo(0,backY)},'text','chevron-left');
-  library.replaceChildren(box('actions',back,el('h2','','作品索引')),box('filters',
-    select('媒介',kinds.map(k=>[k,labels[k][0]]),kind,k=>{kind=k;filterTag='';status='';showLibrary()}),
-    select('状态',[['','全部状态'],...['collect','wish','do'].map((s,i)=>[s,labels[kind][i+1]])],status,s=>{status=s;filter()}),
-    select('标签',[['','全部标签'],...tagNames(db.filter(r=>r.kind===kind),allTags).map(t=>[t,t])],filterTag,t=>{filterTag=t;filter()}),
-    select('排序',[['date','标记时间'],['rating','我的评分']],sort,s=>{sort=s;filter()}),search),result);
+  library.replaceChildren(box('actions library-head',back,el('h2','','作品索引'),summary),
+    box('filters',select('媒介',kinds.map(k=>[k,labels[k][0]]),kind,k=>openIndex(k,'')),statusMenu,yearMenu,rating,tagMenu,
+    select('排序',[['date','标记时间'],['rating','我的评分'],['title','标题']],sort,s=>{sort=s;filter()}),search),
+    box('catalog-grid',tags,result));
   filter();
   if(reset)window.scrollTo(0,0);
 }
-function openIndex(k,s){
-  kind=k;status=s;query=filterTag='';showLibrary();
+function openIndex(k,s,y='',rating=''){
+  kind=k;status=s;recordYear=y;stars=rating;query=filterTag='';showLibrary();
+}
+let trendKind=kinds[0],first='',second='';
+function drawTrends(){
+  const all=completed.filter(r=>r.kind===trendKind&&r.date);
+  const dates=[...new Set(all.map(r=>r.date.slice(0,4)))];
+  const years=dates.map(y=>[y,y+' 年']);
+  if(!dates.includes(first))first=dates[1]||dates[0];
+  if(!dates.includes(second))second=dates[0];
+  const bar=box('filters',select('对比媒介',kinds.map(k=>[k,labels[k][0]]),trendKind,v=>{
+    trendKind=v;first=second='';drawTrends();
+  }));
+  trends.replaceChildren(trends.firstChild,bar);
+  if(dates.length<2){trends.append(tag('尚不足两个有记录的年份。'));return}
+  bar.append(select('对比年份 A',years,first,y=>{first=y;drawTrends()}),select('对比年份 B',years,second,y=>{second=y;drawTrends()}));
+  const cohorts=[first,second].map(y=>all.filter(r=>r.date.startsWith(y)));
+  const stats=(items,t)=>{
+    const matches=items.filter(r=>r.tags.includes(t)),rated=matches.filter(r=>r.stars);
+    const share=100*matches.length/items.length;
+    return {share,amount:matches.length+' / '+share.toFixed(1)+'%',
+      avg:rated.length?(rated.reduce((s,r)=>s+r.stars,0)/rated.length).toFixed(1)+' ('+rated.length+' 条)':'无评分'};
+  };
+  const ranked=tagNames(cohorts.flat()).map(t=>{
+    const [a,b]=cohorts.map(items=>stats(items,t));
+    return {t,a,b,delta:b.share-a.share,peak:Math.max(a.share,b.share)};
+  }).sort((a,b)=>b.peak-a.peak);
+  if(!ranked.length){trends.append(tag('所选年份没有题材标签。'));return}
+  const table=el('table','',el('thead','',el('tr','',...['题材',first+' 数量 / 占比',second+' 数量 / 占比','变化（百分点）',first+' 均分',second+' 均分'].map(s=>el('th','',s)))));
+  const body=el('tbody','');
+  for(const {t,a,b,delta} of ranked)body.append(el('tr','',...[t,a.amount,b.amount,(delta>0?'+':'')+delta.toFixed(1),a.avg,b.avg].map(s=>el('td','',s))));
+  table.append(body);
+  trends.append(tag(first+' 年 '+cohorts[0].length+' 条 · '+second+' 年 '+cohorts[1].length+' 条 · 标签可重叠'),box('trend-table',table));
+}
+const logSearch=el('input',''),logResults=box(''),logFeedback=tag('');
+logSearch.type='search';logSearch.placeholder='搜索书影标题、短评或随笔';
+logSearch.oninput=()=>drawLog();
+const download=button('下载备份',()=>{
+  const backup={version:2,records:Object.fromEntries(stored),reflections:Object.fromEntries(reflections)};
+  const link=el('a','');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
+  link.download='journal-backup.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+},'text','download');
+const upload=el('input','');
+upload.type='file';upload.accept='.json,application/json';upload.hidden=true;
+upload.onchange=async()=>{
+  const file=upload.files[0];upload.value='';
+  if(!file)return;
+  let count=0;
+  try{
+    if(file.size>16*1024*1024)throw Error();
+    const backup=JSON.parse(await file.text());
+    if(![1,2].includes(backup.version)||!backup.records||typeof backup.records!=='object'||Array.isArray(backup.records))throw Error();
+    for(const r of rows){
+      if(Object.hasOwn(backup.records,r.key)&&!stored.has(r.key)&&!localStorage.getItem(storageID+r.key)){
+        const entry=backup.records[r.key];
+        const edit={status:'collect',date:entry?.date,stars:backup.version===1?(entry?.rating??0):entry?.stars,
+          note:backup.version===1?entry?.review:entry?.note};
+        if(validMark(edit)){
+          localStorage.setItem(storageID+r.key,JSON.stringify(edit));
+          stored.set(r.key,edit);changeMark(r,edit);count++;
+        }
+      }
+      const note=backup.reflections?.[r.key],key=storageID+'reflection:'+r.key;
+      if(typeof note==='string'&&note&&!reflections.has(r.key)&&!localStorage.getItem(key)){
+        localStorage.setItem(key,note);reflections.set(r.key,note);count++;
+      }
+    }
+    logFeedback.textContent='恢复 '+count+' 项，未覆盖已有记录。';
+  }catch{logFeedback.textContent='无法完成导入，已恢复 '+count+' 项。'}
+  render();
+};
+log.append(box('actions',download,button('导入备份',()=>upload.click(),'text','upload'),upload,logFeedback),
+  tag('仅保存在当前浏览器。备份含私人文字，请只导入本人同一账号的备份。'),logSearch,logResults);
+function drawLog(limit=30){
+  const local=rows.filter(r=>stored.has(r.key)||reflections.has(r.key));
+  download.disabled=!local.length;
+  log.querySelector('summary small').textContent=local.length+' 条本地记录';
+  const term=logSearch.value.trim().toLowerCase();
+  const matches=term?rows.filter(r=>[r.title,stored.get(r.key)?.note,reflections.get(r.key)].join(' ').toLowerCase().includes(term)):local;
+  logResults.replaceChildren(...matches.sort(byDate).slice(0,limit).map(r=>{
+    const node=entry(r);
+    for(const text of [stored.get(r.key)?.note,reflections.get(r.key)])if(text)node.append(el('p','writing',text));
+    return node;
+  }));
+  if(!matches.length)logResults.append(tag(term?'暂无匹配记录':'还没有本地记录。'));
+  if(matches.length>limit)logResults.append(button('查看更多 · 共 '+matches.length+' 条',()=>drawLog(limit+30),'text'));
 }
 function render(){
   completed=db.filter(r=>r.status==='collect').sort(byDate);
-  for(const k of kinds){
-    const weights=new Map();
-    for(const r of completed.filter(r=>r.kind===k)){
-      const w=r.stars===0?1:r.stars-3;
-      for(const t of r.tags)weights.set(t,(weights.get(t)||0)+w);
-    }
-    filtersByKind[k]=weights;
-  }
+  for(const k of kinds)filtersByKind[k]=profile(k);
   totals.replaceChildren(...['collect','wish'].flatMap((s,i)=>kinds.map(k=>{
     const b=button(labels[k][i+1],()=>openIndex(k,s),k+' '+s);
     b.append(icon('arrow-up-right'),box('amount',el('strong','',sum(db,k,s).toLocaleString()),labels[k][4]));return b;
   })));
-  drawChart();drawTopics();drawPicks();drawPair();
-  recent.replaceChildren(list(completed.slice(0,12)));
+  drawChart();drawTopics();drawPicks();drawPair();drawTrends();drawLog();
+  recent.replaceChildren(list(kinds.flatMap(k=>completed.filter(r=>r.kind===k).slice(0,3)).sort(byDate),3*kinds.length));
+  marks.querySelector('summary small').textContent='五星 '+completed.filter(r=>r.stars===5).length+' 条';
   reviews.replaceChildren(...kinds.map(k=>{
     const rated=completed.filter(r=>r.kind===k&&r.stars);
     const avg=rated.length?(rated.reduce((total,r)=>total+r.stars,0)/rated.length).toFixed(2):'暂无';
     return box('',el('h3','',labels[k][0]+' · 均分 '+avg),...[5,4,3,2,1].map(n=>{
       const count=rated.filter(r=>r.stars===n).length;
       const meter=el('meter','');meter.max=rated.length||1;meter.value=count;
-      return box('row',tag(n+' 星'),meter,count);
+      const b=button('',()=>openIndex(k,'collect','',String(n)),'row rating');
+      b.ariaLabel=labels[k][0]+' '+n+' 星';
+      b.append(tag(n+' 星'),meter,count);
+      return b;
     }));
   }));
 }
@@ -382,12 +694,20 @@ if(data.rows.some(r=>r.status==='collect'&&r.date)){
 const mast=el('header','',el('h1','',kinds.length===3?'书影音手账':'我的豆瓣手账'),
   el('em','',data.demo?'Fictional demo':'My journal'),shortcuts);
 years.firstChild.querySelector('small').append(...kinds.map(k=>el('span',k,labels[k][1])));
-years.append(timeline);taste.append(topics);filters.append(controls);tonight.append(filters,recommend);
+years.append(timeline);taste.append(topics);tonight.append(recommend);
 marks.append(reviews);last.append(recent);
 journal.append(mast,totals);
 if(data.demo)journal.append(tag('虚构演示数据 · 不代表任何真实账号'));
 if(partial.length)journal.append(el('p','warning',partial.map(k=>labels[k][0]).join('、')+'：覆盖未核实，数字仅代表已导入条目。'));
 journal.append(box('spread',years,taste),period,tonight);
-if(pairItems.length)journal.append(dual);
-journal.append(box('spread',last,marks),el('footer','','豆瓣手账 · 私人版，含作品明细'));
+if(kinds.includes('book')&&kinds.includes('movie'))journal.append(box('spread lower',dual,last));
+else journal.append(last);
+reviews.className='rating-shelf';
+notice.ariaLive='polite';
+const topLink=button('',()=>window.scrollTo(0,0),'top-link','arrow-up');
+topLink.title=topLink.ariaLabel='回到页首';
+document.body.append(notice,topLink);
+topLink.hidden=true;
+addEventListener('scroll',()=>topLink.hidden=scrollY<500);
+journal.append(marks,trends,log,el('footer','','豆瓣手账 · 私人版，含作品明细'));
 render();

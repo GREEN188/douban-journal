@@ -153,8 +153,14 @@ READ_LIST = r"""(coversOnly = false) => {
             if (coversOnly) return {url};
             const rating = row.querySelector('[class*="rating"][class*="-t"]');
             const tags = text(row.querySelector('.tags')).replace(/^标签\s*[：:]\s*/, '');
+            const credit = text(row.querySelector('.pub')).split(/\s*\/\s*/);
+            const director = text(row.querySelector('.director'));
+            const length = text(row.querySelector('.runtime, [property="v:runtime"]'));
             return {
                 url, title: text(a?.querySelector('em') || a),
+                creator: row.matches('li.subject-item') && credit.length>1 ? credit[0] : director,
+                minutes: length.match(/^(\d{1,4})\s*分钟$/)?.[1] || '',
+                genres: text(row.querySelector('.genre, [property="v:genre"]')).split(/[\s/、,，]+/).filter(Boolean),
                 date: text(row.querySelector('.date')).match(/\d{4}-\d{2}-\d{2}/)?.[0] || '',
                 rating: rating?.className.match(/\brating([1-5])-t\b/)?.[1] || '',
                 tags: tags.split(/[\s,，;；]+/).filter(Boolean)
@@ -337,7 +343,22 @@ def collect(page, kinds, full=False):
             pages[status] = read_list(page, owner, kind, status, seen, old[status])
             if pages[status][1] is None and kind not in uncertain:
                 uncertain.append(kind)
-        records.extend(merge_recent(pages, old))
+        merged = merge_recent(pages, old)
+        # Preserve verified supplemental information even on a wish -> completion.
+        known = {r["key"]: r for r in previous.get(kind, [])}
+        for row in merged:
+            prior = known.get(row["key"], {})
+            for key in ("creator", "work", "themes", "moods", "contrast", "viewpoint", "adaptation"):
+                if prior.get(key) and not row.get(key):
+                    row[key] = prior[key]
+            if prior.get("minutes"):
+                row.setdefault("minutes", prior["minutes"])
+                if row["minutes"] == prior["minutes"] and prior.get("runtimeSource"):
+                    row["runtimeSource"] = prior["runtimeSource"]
+        records.extend(merged)
+        outside = [r for r in known.values() if r["status"] == "outside"]
+        if outside:
+            build.append_unlisted(records, outside)
     if identify(page) != owner:
         raise Stopped("登录账号已变化，未生成报告。")
     if not records:
@@ -376,10 +397,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", choices=SECTIONS, help="只读取图书或影视")
     parser.add_argument("--full", action="store_true", help="完整核对所选清单，包括旧记录的改分和删除")
+    parser.add_argument("--candidates", type=Path, help="本机清单外候选文件")
     args = parser.parse_args()
     os.umask(0o077)
     kinds = [args.only] if args.only else list(SECTIONS)
     rows, kinds, uncertain, path = from_browser(kinds, args.full)
+    if args.candidates:
+        rows = [r for r in rows if r["status"] != "outside"]
+        build.add_candidates(rows, kinds, args.candidates)
     output = build.save_reports(rows, kinds, uncertain)
     if not uncertain:
         try:

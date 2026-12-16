@@ -79,6 +79,22 @@ class AutoTests(unittest.TestCase):
         self.assertEqual([r["key"] for r in rows], ["book:22","book:12","book:13","book:20","book:21"])
         self.assertIn("book:22", old["wish"])
 
+    def test_incremental_keeps_runtime_and_removes_listed_candidates(self, _):
+        def movie(title, **fields):
+            return start.build.normalize(dict(title=title) | fields, "movie", not fields.get("status"))
+
+        previous = [movie("海岛", id="1", status="wish", minutes=89, runtimeSource="https://example.org/a"),
+                    movie("夏夜"), movie("冬夜", work="winter"), movie("落叶")]
+        done = movie("海岛", id="1", status="collect")
+        wishes = [movie("夏夜", id="2", status="wish"), movie("冬季", id="3", status="wish", work="winter")]
+        with patch.object(start, "login", return_value=OWNER), patch.object(start, "identify", return_value=OWNER), \
+                patch.object(start, "previous_rows", return_value={"movie":previous}), \
+                patch.object(start, "read_list", side_effect=[([done], 1, False), (wishes, 2, False)]):
+            rows = start.collect(None, ["movie"])[0]
+        self.assertEqual([r["title"] for r in rows], ["海岛", "夏夜", "冬季", "落叶"])
+        self.assertEqual(rows[0]["minutes"], 89)
+        self.assertEqual(rows[0]["runtimeSource"], "https://example.org/a")
+
     def test_unknown_or_inconsistent_tail_stops(self, _):
         previous = {"book:12": {}, "book:13": {}, "book:14": {}}
         for span in ("1-1 / 2", ""):
@@ -170,6 +186,92 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_independent_filters_backup_and_years(self):
+        from playwright.sync_api import sync_playwright
+
+        def item(title, kind="book", *, outside=False, **extra):
+            return start.build.normalize(dict(title=title, status="wish", tags=["科幻"]) | extra, kind, outside)
+
+        rows = [
+            item("星岛", status="collect", rating=5, date="2024-11", work="island"),
+            item("星岛新版", work="island"),
+            item("山风", status="collect", date="2022-06", tags=["随笔"]),
+            item("港口", status="collect", date="2023-01", tags=["随笔"]),
+            item("彼岸", id="21"), item("海岛", tags=["漫画"]), item("纸舟", outside=True),
+            item("海底风", "movie", minutes=90, runtimeSource="https://example.org/film"),
+            item("海上风", "movie", minutes=110), item("山谷", "movie"),
+        ]
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(3500)
+            errors = []
+            view.on("pageerror", lambda e: errors.append(str(e)))
+            path = Path(tmp)/"private.html"
+            path.write_text(start.build.personal(rows, ["book", "movie"], [], True), encoding="utf-8")
+            view.goto(path.as_uri())
+            view.get_by_role("button", name="筛选", exact=True).click()
+            books, films = (view.locator(".pick-list."+key) for key in ("book", "movie"))
+            self.assertEqual(books.locator("select").count(), 3)
+            self.assertEqual(films.locator("select").count(), 4)
+            self.assertEqual(view.get_by_label("图书心情").locator("option").count(), 6)
+            self.assertEqual(view.get_by_label("影视心情").locator("option").count(), 5)
+            self.assertEqual(view.get_by_label("影视最多时长").locator("option").evaluate_all(
+                "nodes=>nodes.map(n=>n.value)"), ["", "90", "120", "150"])
+            self.assertIn("共 3 本", books.inner_text())
+            self.assertIn("星岛", books.locator(".copy p").inner_text())
+            self.assertEqual(books.locator(".copy h3 a").count(), 1)
+            books.get_by_text("标为已读").click()
+            books.get_by_label("随笔").fill("书页上有风")
+            view.get_by_label("影视最多时长").select_option("90")
+            view.get_by_label("影视心情").select_option("想动脑")
+            self.assertEqual(books.get_by_label("随笔").input_value(), "书页上有风")
+            self.assertIn("共 1 部", films.inner_text())
+            self.assertEqual(films.get_by_text("片长来源").get_attribute("href"), "https://example.org/film")
+            books.get_by_text("取消").click()
+            view.get_by_label("图书心情").select_option("换个世界")
+            view.get_by_label("图书题材").select_option("科幻")
+            self.assertIn("共 2 本", books.inner_text())
+            view.get_by_role("button", name="换一组", exact=True).click()
+            self.assertEqual(books.locator(".pick h3").text_content(), "纸舟")
+            self.assertEqual(films.locator(".pick h3").text_content(), "海底风")
+            view.get_by_label("图书来源").select_option("wish")
+            self.assertEqual(books.locator(".pick h3").text_content(), "彼岸")
+            self.assertEqual(view.get_by_label("影视最多时长").input_value(), "90")
+            for w in (320, 390, 980, 1230):
+                view.set_viewport_size(dict(width=w, height=850))
+                self.assertTrue(view.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            view.get_by_text("兴趣变化", exact=True).click()
+            view.get_by_label("对比年份 A").select_option("2022")
+            self.assertIn("2024 均分", view.locator(".trend-table").inner_text())
+            self.assertIn("+100.0", view.locator(".trend-table").inner_text())
+            view.get_by_text("我的评分", exact=True).first.click()
+            view.get_by_role("button", name="图书 5 星").click()
+            library = view.locator("#library")
+            self.assertEqual(library.get_by_label("星级").input_value(), "5")
+            library.get_by_label("标记年份").select_option("2024")
+            self.assertEqual(library.locator("article").count(), 1)
+            library.get_by_text("写读后感").click()
+            library.get_by_label("我的随笔").fill("这一页")
+            library.get_by_text("回到手账").click()
+            view.get_by_text("书影记录与备份").click()
+            with view.expect_download() as event:
+                view.get_by_text("下载备份").click()
+            backup = json.loads(event.value.path().read_text())
+            self.assertEqual(list(backup["reflections"].values()), ["这一页"])
+            upload = view.locator('input[type=file]')
+            old = {"version":1, "records":{"book:21":{"date":"2024-05-15","rating":4,"review":"风声"}}}
+            upload.set_input_files(dict(name="data.json", mimeType="application/json", buffer=json.dumps(old).encode()))
+            view.get_by_text("恢复 1 项", exact=False).wait_for()
+            upload.set_input_files(event.value.path())
+            view.get_by_text("恢复 0 项", exact=False).wait_for()
+            view.get_by_placeholder("搜索书影标题、短评或随笔").fill("风声")
+            self.assertEqual(view.locator(".writing").all_text_contents(), ["风声"])
+            self.assertFalse(errors)
+            browser.close()
+
     def test_double_feature_navigation_and_local_edits(self):
         from playwright.sync_api import sync_playwright
 
@@ -207,7 +309,7 @@ class BrowserTests(unittest.TestCase):
             view.reload()
             pair.get_by_role("button", name="下一组书影").click()
             pair.locator(".movie").get_by_text("编辑评价").click()
-            self.assertEqual(pair.get_by_label("随笔").input_value(), "晚风吹过")
+            self.assertEqual(pair.get_by_label("随笔", exact=True).input_value(), "晚风吹过")
             pair.get_by_text("撤销本地修改").click()
             self.assertTrue(pair.get_by_text("标为已看").is_visible())
             path.write_text(start.build.personal(rows[:2], ["book", "movie"], [], True), encoding="utf-8")
@@ -321,8 +423,8 @@ class BrowserTests(unittest.TestCase):
             image.evaluate("img => img.decode()")
             self.assertTrue(image.get_attribute("src").startswith("data:image/svg+xml;"))
             self.assertEqual(view.locator("button.topic").count(), 2)
-            self.assertEqual(view.locator('select[aria-label="题材"] option').all_text_contents(),
-                             ["全部题材", "航海", "漫画"])
+            self.assertEqual(view.locator('select[aria-label="图书题材"] option').all_text_contents(),
+                             ["不限", "航海", "漫画"])
             view.locator("button.topic").filter(has_text="漫画").click()
             self.assertIn("漫画", view.locator(".pick p").inner_text())
             view.get_by_role("button", name="作品索引").click()
