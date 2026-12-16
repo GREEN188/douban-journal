@@ -92,6 +92,43 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(pairs[0]["title"], "从五星图书到想看的电影")
         self.assertNotIn("book:21", [p["book"] for p in pairs])
 
+    def test_curated_duets_keep_eight_slots_and_only_safe_fields(self):
+        rows = build.demo()
+        curated = build.demo_pairs(rows)
+        first = curated[0]
+        duplicate = dict(first, review="HiddenComment", title="DoNotReplace")
+        invalid = dict(first, movie=first["book"])
+        curated += [duplicate, invalid]
+        first["secret"] = "HiddenValue"
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)/"pairs.json"
+            source.write_text(json.dumps(curated))
+            dest = build.save_reports(rows, list(build.KINDS), [], out=Path(tmp)/"result", pairs=source)
+            page = (dest/"private.html").read_text(encoding="utf-8")
+            data = json.JSONDecoder().raw_decode(page.split("const data=",1)[1])[0]
+            self.assertEqual([p["relation"] for p in data["pairs"]], list(build.RELATIONS))
+            self.assertEqual(len({p[k] for p in data["pairs"] for k in ("book","movie")}), 16)
+            self.assertEqual(len(data["alternatives"]), 2)
+            for secret in ("HiddenComment", "DoNotReplace", "HiddenValue"):
+                self.assertNotIn(secret, page)
+            for file in ("summary.html", "annual.html"):
+                self.assertNotIn(first["question"], (dest/file).read_text(encoding="utf-8"))
+        self.assertFalse(build.pair_pool([], [first]))
+        conflict = dict(curated[1], book=first["book"])
+        self.assertEqual(len(build.lineup([first, conflict, curated[9]])), 2)
+
+    def test_relations_from_verified_metadata(self):
+        for index, fields in enumerate([dict(tags="推理"), dict(contrast="议题"), dict(adaptation="原作"),
+                                        dict(themes="记忆"), dict(character="邮差"), dict(moods="温暖"),
+                                        dict(knowledge="潮汐"), dict(motif="路标")]):
+            rows = [build.normalize(dict(title=kind, status="wish", viewpoint=kind, **fields), kind)
+                    for kind in ("book","movie")]
+            if index==3:
+                rows[0]["era"], rows[1]["era"] = "古代", "现代"
+            pair = build.double_features(rows)[0]
+            self.assertEqual(pair["relation"], build.RELATIONS[index])
+            self.assertTrue(pair["question"])
+
     def test_pair_evidence_and_supplements(self):
         def pair(b, f):
             return build.double_features([build.normalize(dict(title=k, status="collect") | r, k)

@@ -1,0 +1,53 @@
+.duets,.duets.n-pair{display:block;container-type:inline-size;min-width:0;padding:0;overflow-wrap:anywhere;scroll-margin-top:70px}
+.duets [hidden],.duets :is(.dt-selected,.dt-journal,.dt-status):empty{display:none!important}
+.duets .dt-btn,.duets .dt-toolbar,.duets .dt-actions,.duets .dt-kicker,.duets .pair-pager{display:flex;align-items:center;gap:6px}
+.duets .dt-btn{justify-content:center;color:#224660;background:none;border:0;min-height:34px;padding:4px 6px;font:500 14px/1.5 "PingFang SC",sans-serif;cursor:pointer}
+.duets .dt-btn:hover:not(:disabled){background:#e2eff6}
+.duets .dt-btn:disabled{opacity:.48;cursor:default}
+.duets .dt-btn[aria-pressed=true]{background:#cee9dd;color:#165449}
+.duets .dt-btn img,.duets .dt-journal img{width:16px;height:16px;margin:0;transform:none}
+.duets .dt-toolbar{justify-content:flex-end;margin:8px 0}
+.duets .dt-selected,.duets .dt-status{display:block;font-size:14px;color:#246454;padding-bottom:10px}
+.duets .dt-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 12px;padding:0 0 16px}
+.duets .dt-controls label{display:block;min-width:0;font-size:14px}
+.duets .dt-controls select,.duets .dt-journal textarea{display:block;width:100%;min-width:0;margin-top:5px;padding:8px 6px;border:1px solid #afc8d4;border-radius:4px;color:#203d51;background:#fffdf8;font-family:inherit;font-size:15px;line-height:1.5}
+.duets .dt-nav{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;background:#edf4f7}
+.duets .dt-nav .dt-btn{flex-direction:column;gap:1px;border-radius:0;min-height:60px;padding:5px 0;font-size:13px;border-bottom:2px solid transparent}
+.duets .dt-nav .dt-btn[aria-pressed=true]{border-color:#216f69}
+.duets .dt-nav span{font:italic 16px/1.2 Georgia,serif}
+.duets .dt-stage.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:start;gap:18px 4%;padding:20px 0}
+.duets .dt-stage .pair-copy{padding:0}
+.duets .dt-kicker{justify-content:space-between}
+.duets .dt-kicker>small{font-size:14px;color:#235c81;background:linear-gradient(transparent 50%,#ffe6a8 0)}
+.duets .pair-pager{float:none;gap:2px}
+.duets .pair-pager button{width:32px}
+.duets .pair-pager small{font:15px Georgia,serif;white-space:nowrap}
+.duets .pair-story h3{font-size:23px;line-height:1.45;padding:10px 0 6px;margin:0}
+.duets .pair-story small{display:block;color:#944d33;font-size:14px;line-height:1.6}
+.duets .pair-story p{font-size:16px;line-height:1.85;margin:12px 0}
+.duets .pair-story .dt-question{border-left:3px solid #93bdd4;padding-left:10px;color:#2b6082;font-size:15px}
+.duets .dt-actions{flex-wrap:wrap;padding-top:4px}
+.duets .dt-actions .dt-btn{border:1px solid #acc1ca;border-radius:4px;padding-inline:9px}
+.duets .dt-stage .pair-art{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4%;padding:8px 4% 20px;background:#e7efee;text-align:center}
+.duets .pair-art article>.dt-btn{margin:0 auto 12px;font-size:13px}
+.duets .pair-art :is(.artwork,.cover){width:min(78%,136px);margin:0 auto 16px;aspect-ratio:2/3;box-shadow:2px 4px 10px #21374940}
+.duets .pair-art .artwork{display:block}
+.duets .pair-art .artwork img{display:block;width:100%;height:100%;object-fit:cover}
+.duets .pair-art .dt-meta{display:block;font-size:13px;line-height:1.55;color:#415e70}
+.duets .pair-art article h3{margin:4px 0 10px;font-size:16px;line-height:1.5}
+.duets :is(.dt-empty,.dt-journal){grid-column:1/-1}
+.duets .dt-journal img{vertical-align:middle;margin-right:6px}
+.duets .dt-journal textarea{resize:vertical;font-size:16px;line-height:1.8}
+.duets .dt-shelf{border-top:1px dashed #b2c9d2;padding:8px 0}
+.duets .dt-shelf>summary{display:list-item;cursor:pointer;color:#224660;padding:8px 0;font-size:15px}
+.duets .dt-saved{display:flex;align-items:center;flex-wrap:wrap;padding:6px 0;gap:6px 14px}
+.duets .dt-saved .dt-btn{text-align:left;padding:0}
+.duets .dt-saved p{width:100%;margin:0;font-size:15px;white-space:pre-wrap}
+@container (max-width:620px){
+  .duets .dt-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .duets .dt-nav .dt-btn{min-height:50px}
+  .duets .dt-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .duets .dt-stage.pair{grid-template-columns:minmax(0,1fr);gap:16px}
+  .duets .pair-story h3{font-size:21px}
+  .duets .dt-stage .pair-art{padding-inline:3%}
+}

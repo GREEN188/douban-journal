@@ -73,6 +73,7 @@ const last=fold('最近标记');
 const filtersByKind={};
 const stored=new Map();
 const original=new Map(rows.map(r=>[r.key,{status:r.status,stars:r.stars,date:r.date}]));
+for(const r of rows)r.origin=r.status;
 let completed=[];
 const byDate=(a,b)=>b.date.localeCompare(a.date);
 function changeMark(row,edit) {
@@ -515,36 +516,16 @@ function drawPicks(changedKind){
   recommend.replaceChildren(focusTags,shelf,expand);
 }
 const dual=fold('书影双拼','Double feature');
-const pairStory=box('pair-story'),pairArt=box('pair-art'),counter=tag('');
-const pairItems=data.pairs.map(p=>({...p,book:db.find(r=>r.key===p.book),movie:db.find(r=>r.key===p.movie)}))
-  .filter(p=>p.book?.kind==='book'&&p.movie?.kind==='movie');
-let pairIndex=0;
-function turn(label,step,glyph){
-  const b=button('',()=>{
-    pairIndex=(pairIndex+step+pairItems.length)%pairItems.length;
-    drawPair();
-  },'text',glyph);
-  b.title=b.ariaLabel=label;
-  return b;
-}
-const pager=box('pair-pager',turn('上一组书影',-1,'chevron-left'),counter,turn('下一组书影',1,'chevron-right'));
-pager.hidden=pairItems.length<2;
-pairStory.setAttribute('aria-live','polite');
-dual.append(box('pair',box('pair-copy',pager,pairStory),pairArt));
-function drawPair(){
-  const pair=pairItems[pairIndex];
-  if(!pair){
-    pairStory.replaceChildren(tag('暂时没有可核实的书影关联。'));
-    pairArt.hidden=true;
-    return;
-  }
-  const pad=n=>String(n).padStart(2,'0');
-  counter.textContent=pad(pairIndex+1)+' / '+pad(pairItems.length);
-  pairStory.replaceChildren(tag(pair.theme),el('h3','',pair.title),el('p','',pair.note));
-  pairArt.replaceChildren(...[pair.book,pair.movie].map(r=>el('article',r.kind,
-    coverFor(r),tag(labels[r.kind][0]+' · '+nameOf(r)+(r.stars?' · ★ '+r.stars:'')),
-    el('h3','',workTitle(r)),...(r.status==='collect'?[reflection(r)]:[]),editor(r))));
-}
+const pairRows=new Map(rows.map(r=>[r.key,r]));
+const pairHost=box('');
+dual.append(pairHost);
+const duet=createDuets(pairHost,[...data.pairs,...data.alternatives].map(p=>({
+  ...p,book:pairRows.get(p.book),movie:pairRows.get(p.movie)
+})),{
+  storage:storageID,glyph:icon,changed:()=>drawLog(),
+  renderWork:r=>({cover:coverFor(r),title:workTitle({...r,title:r.title.split(' / ')[0].split(' : ')[0]}),
+    actions:[...(r.status==='collect'?[reflection(r)]:[]),editor(r)]})
+});
 const categoryGroups={
   '类型与形式':'科幻 奇幻 漫画 动画 经典 鬼怪 悬疑 推理 悬疑推理 犯罪 恐怖 惊悚 爱情 动作 冒险 喜剧 剧情 短片 纪录片 文学小说 诗歌 戏剧 短篇小说 图像小说 绘本 散文随笔',
   '想象世界':'太空与文明 思想实验 反乌托邦 妖怪民俗 神话与传说 武侠 时间旅行 机器人与人工智能',
@@ -644,7 +625,7 @@ const logSearch=el('input',''),logResults=box(''),logFeedback=tag('');
 logSearch.type='search';logSearch.placeholder='搜索书影标题、短评或随笔';
 logSearch.oninput=()=>drawLog();
 const download=button('下载备份',()=>{
-  const backup={version:2,records:Object.fromEntries(stored),reflections:Object.fromEntries(reflections)};
+  const backup={version:2,records:Object.fromEntries(stored),reflections:Object.fromEntries(reflections),duets:duet.backup()};
   const link=el('a','');
   link.href=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
   link.download='journal-backup.json';link.click();
@@ -675,6 +656,7 @@ upload.onchange=async()=>{
         localStorage.setItem(key,note);reflections.set(r.key,note);count++;
       }
     }
+    count+=duet.restore(backup.duets);
     logFeedback.textContent='恢复 '+count+' 项，未覆盖已有记录。';
   }catch{logFeedback.textContent='无法完成导入，已恢复 '+count+' 项。'}
   render();
@@ -683,8 +665,8 @@ log.append(box('actions',download,button('导入备份',()=>upload.click(),'text
   tag('仅保存在当前浏览器。备份含私人文字，请只导入本人同一账号的备份。'),logSearch,logResults);
 function drawLog(limit=30){
   const local=rows.filter(r=>stored.has(r.key)||reflections.has(r.key));
-  download.disabled=!local.length;
-  log.querySelector('summary small').textContent=local.length+' 条本地记录';
+  download.disabled=!local.length&&!duet.hasEntries();
+  log.querySelector('summary small').textContent=local.length+' 条本地记录'+(duet.hasEntries()?' · 含双拼':'');
   const term=logSearch.value.trim().toLowerCase();
   const matches=term?rows.filter(r=>[r.title,stored.get(r.key)?.note,reflections.get(r.key)].join(' ').toLowerCase().includes(term)):local;
   logResults.replaceChildren(...matches.sort(byDate).slice(0,limit).map(r=>{
@@ -702,7 +684,7 @@ function render(){
     const b=button(labels[k][i+1],()=>openIndex(k,s),k+' '+s);
     b.append(icon('arrow-up-right'),box('amount',el('strong','',sum(db,k,s).toLocaleString()),labels[k][4]));return b;
   })));
-  drawChart();drawTopics();drawPicks();drawPair();drawTrends();drawLog();
+  drawChart();drawTopics();drawPicks();duet.draw();drawTrends();drawLog();
   recent.replaceChildren(list(kinds.flatMap(k=>completed.filter(r=>r.kind===k).slice(0,3)).sort(byDate),3*kinds.length));
   marks.querySelector('summary small').textContent='五星 '+completed.filter(r=>r.stars===5).length+' 条';
   reviews.replaceChildren(...kinds.map(k=>{

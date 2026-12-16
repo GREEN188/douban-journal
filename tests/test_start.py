@@ -322,7 +322,8 @@ class BrowserTests(unittest.TestCase):
             context.set_offline(True)
             view = context.new_page()
             view.set_default_timeout(4000)
-            rows = [start.build.normalize(dict(title=name, status="wish", tags=[topic]), kind)
+            rows = [start.build.normalize(dict(title=name, status="wish", tags=[topic],
+                                               moods=["微风"] if topic=="航海" else []), kind)
                     for topic, book, film in [("城市", "纸上街道", "晚风"), ("航海", "木船", "风帆")]
                     for kind, name in [("book", book), ("movie", film)]]
             path = Path(tmp)/"private.html"
@@ -359,6 +360,77 @@ class BrowserTests(unittest.TestCase):
             path.write_text(start.build.personal(rows[:1], ["book"], [], True), encoding="utf-8")
             view.reload()
             self.assertEqual(view.get_by_text("书影双拼").count(), 0)
+            browser.close()
+
+    def test_duet_filters_pins_and_pair_journal(self):
+        from playwright.sync_api import sync_playwright
+
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(4000)
+            errors = []
+            view.on("pageerror", lambda e: errors.append(str(e)))
+            rows = start.build.demo()
+            pool = start.build.demo_pairs(rows)
+            by_key = {r["key"]:r for r in rows}
+            by_key[pool[2]["movie"]].pop("minutes")
+            by_key[pool[3]["book"]].update(status="collect", stars=5)
+            by_key[pool[4]["movie"]].update(status="outside")
+            path = Path(tmp)/"private.html"
+            path.write_text(start.build.personal(rows, list(start.build.KINDS), [], True, pairs=pool), encoding="utf-8")
+            view.goto(path.as_uri())
+            section = view.locator(".duets")
+            tabs = section.locator(".dt-nav button:enabled")
+            self.assertEqual(tabs.count(), 8)
+            for i, relation in enumerate(start.build.RELATIONS):
+                tabs.nth(i).click()
+                self.assertEqual(section.locator(".dt-kicker>small").text_content(), relation)
+            tabs.first.click()
+            section.get_by_text("双拼筛选").click()
+            self.assertEqual(section.locator("select").count(), 8)
+            for w in (320, 390, 980, 1280):
+                view.set_viewport_size(dict(width=w, height=860))
+                self.assertTrue(view.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            for field, value, expected in [("作品状态","五星旧爱带新作",3), ("推荐来源","混合推荐",4),
+                                           ("今晚的心情","想逃离现实",5), ("探索主题","潮汐",6),
+                                           ("阅读负担","深度阅读",6), ("探索程度","意外惊喜",6)]:
+                section.get_by_label("双拼"+field).select_option(value)
+                self.assertEqual(section.locator(".pair-story h3").text_content(), pool[expected]["title"])
+                section.get_by_text("清除条件").click()
+            section.get_by_label("双拼配对关系").select_option("原著与改编")
+            section.get_by_label("双拼电影时长").select_option("90 分钟内")
+            self.assertTrue(section.locator(".dt-empty").is_visible())
+            section.get_by_text("清除条件").click()
+            for pin, swap, fixed, other in [("图书", "换电影", "book", "movie"), ("电影", "换书", "movie", "book")]:
+                section.get_by_text("锁定"+pin).click()
+                section.get_by_text(swap, exact=True).click()
+                self.assertEqual(section.locator("."+fixed+" h3").text_content(), by_key[pool[0][fixed]]["title"])
+                self.assertNotEqual(section.locator("."+other+" h3").text_content(), by_key[pool[0][other]]["title"])
+                section.get_by_text("清除条件").click()
+            section.get_by_text("收藏整组").click()
+            for label in ("标为已读", "标为已看"):
+                section.get_by_text(label).click()
+                section.get_by_role("button", name="保存", exact=True).click()
+            section.get_by_label("双拼手记").fill("第一盏灯")
+            section.get_by_text("已收藏").click()
+            section.get_by_text("换个搭配").click()
+            self.assertEqual(section.get_by_label("双拼手记").count(), 0)
+            view.reload()
+            section.locator(".dt-shelf summary").click()
+            self.assertIn("0 组收藏 · 1 篇手记", section.inner_text())
+            section.locator(".dt-saved button").click()
+            self.assertEqual(section.get_by_label("双拼手记").input_value(), "第一盏灯")
+            view.get_by_text("书影记录与备份").click()
+            with view.expect_download() as event:
+                view.get_by_text("下载备份").click()
+            view.evaluate("localStorage.clear()")
+            view.reload()
+            view.locator("input[type=file]").set_input_files(event.value.path())
+            self.assertEqual(section.get_by_label("双拼手记").input_value(), "第一盏灯")
+            self.assertFalse(errors)
             browser.close()
 
     def test_from_login_to_reports(self):

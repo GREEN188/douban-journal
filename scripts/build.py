@@ -136,6 +136,9 @@ def normalize(row, kind, candidate=False):
             item["runtimeSource"] = source
     if field(row, "contrast", "opposingView") and field(row, "viewpoint"):
         item.update(contrast=field(row, "contrast", "opposingView")[:60], viewpoint=field(row, "viewpoint")[:100])
+    for key in ("era", "character", "knowledge", "motif", "reading"):
+        if field(row, key):
+            item[key] = field(row, key)[:60]
     return separate_topics(item)
 
 
@@ -186,7 +189,7 @@ def assets(folder, rows):
 
 def collect(args):
     if args.demo:
-        if args.books or args.movies or args.music or args.candidates or args.covers:
+        if args.books or args.movies or args.music or args.candidates or args.covers or getattr(args, "pairs", None):
             raise ValueError("演示模式不能混用个人文件")
         return demo(), list(KINDS), []
     rows, kinds, warnings = {}, [], []
@@ -329,13 +332,45 @@ def representatives(rows):
     return {k: winners[root(k)] for k in parents if k != winners[root(k)]}
 
 
-def double_features(rows, curated=()):
-    """Build an evidence-backed shortlist. Never pair by date or title alone."""
-    def identities(r):
-        return {(r["kind"], typ, r[typ]) for typ in ("name", "work") if r.get(typ)}
+RELATIONS = ("灵魂共振", "一体两面", "原著与改编", "跨越时空", "人物镜像", "美学同频", "知识延伸", "意外相遇")
 
+
+def demo_pairs(rows):
+    # Fictional editorial copy for the demo only.
+    books, films = ([r["key"] for r in rows if r["kind"] == k and r["status"] == "wish"]
+                    for k in ("book", "movie"))
+    stories = [
+        (0, 0, 0, "为谁留一盏灯", "等待", "想被治愈", "短篇",
+         "一封信寄给离岛的人，灯塔也朝着同一个方向亮起。", "等到回信和看见归船，哪一个更让你安心？"),
+        (1, 1, 1, "岸的两边", "远行", "想动脑", "长篇",
+         "守塔人盼着船回来，邮差却盼着自己能登船。", "如果他们交换一天，会改变主意吗？"),
+        (2, 2, 2, "读信的人", "改编", "想理解自己", "长篇",
+         "银幕把原著最后的那封信，放在了故事的开头。", "提前知道答案，改变了你对谁的看法？"),
+        (3, 3, 3, "两次日落", "时间", "想独处", "漫画",
+         "百年前的山谷靠马车送信，如今的守塔人等着屏幕亮起。", "等待的滋味变了吗？"),
+        (4, 4, 4, "两个守夜人", "孤独", "想理解自己", "轻阅读",
+         "一个替人写信，一个为人引航。他们都不肯谈起自己的家。", "谁先向陌生人说了真话？"),
+        (5, 5, 5, "把风留在纸上", "海岛", "想逃离现实", "短篇",
+         "书里短促的句子，像海风吹过塔窗时忽明忽暗的光。", "哪一页读起来最像一阵风？"),
+        (6, 6, 6, "潮水的刻度", "潮汐", "想动脑", "深度阅读",
+         "从邮差画下的潮汐表里，找一找渡船出发的时刻。", "为什么那趟船偏在天黑以后开？"),
+        (7, 7, 7, "一抹蓝", "记忆", "想被震撼", "漫画",
+         "旧邮票褪了色，塔上的蓝玻璃却正好补上那一块天空。", "什么颜色会让你想起一座城？"),
+        (0, 0, 8, "寄往林间", "等待", "想独处", "短篇",
+         "云上的信没有落款，林间的灯也没有人来认领。", "无人回复的信还值得写吗？"),
+        (0, 8, 0, "遥远的回声", "等待", "想被治愈", "轻阅读",
+         "山林和云海里，回信都要走上很久。", "你愿意等多久？"),
+    ]
+    return [dict(relation=RELATIONS[i], book=books[b], movie=films[f], title=title, theme=theme,
+                 moods=[mood], reading=reading, explore=("熟悉口味", "适度拓展", "意外惊喜")[min(i//3, 2)],
+                 note=note, question=question)
+            for i, b, f, title, theme, mood, reading, note, question in stories]
+
+
+def pair_pool(rows, curated=()):
+    """Build an evidence-backed shortlist. Never pair by date or title alone."""
     def signals(row):
-        for key in ("adaptation", "contrast"):
+        for key in ("adaptation", "contrast", "character", "knowledge", "motif"):
             if row.get(key):
                 yield key, row[key]
         for key in ("themes", "tags", "moods"):
@@ -345,20 +380,23 @@ def double_features(rows, curated=()):
 
     others = representatives(rows)
     eligible = {r["key"]: r for r in rows if r["kind"] in ("book", "movie") and r["key"] not in others
-                and r["status"] != "outside" and r["stars"] not in (1, 2)}
-    used, topics, pairs = set(), set(), []
-
-    def add(book, movie, item):
-        ids = identities(book) | identities(movie)
-        if used.isdisjoint(ids):
-            used.update(ids)
-            pairs.append(item)
-
+                and r["stars"] not in (1, 2)}
+    pairs, included = [], set()
     for item in curated:
-        if len(pairs) >= 6:
-            break
-        if item["book"] in eligible and item["movie"] in eligible:
-            add(eligible[item["book"]], eligible[item["movie"]], item)
+        if not isinstance(item, dict) or item.get("relation") not in RELATIONS:
+            raise ValueError("双拼缺少有效配对关系")
+        keys = tuple(field(item, k) for k in ("book","movie"))
+        if not all(eligible.get(key, {}).get("kind") == kind for key, kind in zip(keys, ("book","movie"))):
+            continue
+        record = {k:field(item,k)[:500] for k in ("book","movie","relation","title","theme","note","question")}
+        if not all(record.values()):
+            raise ValueError("双拼需要标题、主题、配对理由和手记问题")
+        if keys not in included:
+            pairs.append(dict(record, moods=labels({"tags":item.get("moods")}),
+                              reading=field(item,"reading"), explore=field(item,"explore")))
+            included.add(keys)
+    if curated:
+        return pairs
     # Keep a few representatives per signal and status; don't compare every book with every film.
     ordered = sorted(eligible.values(), key=lambda r: (r["stars"], r["date"]), reverse=True)
     films = {}
@@ -378,15 +416,24 @@ def double_features(rows, curated=()):
                 for film in group:
                     if key == "contrast" and book["viewpoint"] == film["viewpoint"]:
                         continue
-                    score = {"adaptation": 40, "contrast": 35, "themes": 10, "moods": 5, "tags": 0}[key]
+                    if "outside" in (film["status"],book["status"]) and key == "tags":
+                        continue
+                    score = {"adaptation": 40, "contrast": 35, "themes": 10, "moods": 5, "tags": 0}.get(key, 25)
                     score += book["stars"] + film["stars"] + 8 * ((book["status"] == "wish") != (film["status"] == "wish"))
                     candidates.append((score, key, topic, book, film))
+    counts = Counter()
     for _, key, topic, b, f in sorted(candidates, key=lambda c: c[0], reverse=True):
-        if len(pairs) >= 6:
-            break
-        if topic in topics or not used.isdisjoint(identities(b) | identities(f)):
+        ids = b["key"], f["key"]
+        if ids in included:
             continue
-        topics.add(topic)
+        relation = {"adaptation":2, "contrast":1, "character":4, "moods":5, "knowledge":6, "motif":7}.get(key, 0)
+        if key in ("tags","themes") and b.get("era") and f.get("era") and b["era"] != f["era"]:
+            relation = 3
+        if counts[relation] >= 48 or counts[relation,topic] >= 8:
+            continue
+        counts[relation] += 1
+        counts[relation,topic] += 1
+        included.add(ids)
         theme = "共同标签 · " + topic
         title = "同一主题，两种视角"
         note = f"《{b['title']}》与《{f['title']}》都标有「{topic}」。书里哪段文字，和电影里的哪一幕最能互相回应？"
@@ -398,27 +445,76 @@ def double_features(rows, curated=()):
             note = f"《{b['title']}》：{b['viewpoint']}。而《{f['title']}》：{f['viewpoint']}。你更认同哪一边？"
         elif key == "moods":
             theme, title = "相似气质", topic
-            note = f"两部作品都标注了「{topic}」。试着对照《{b['title']}》的文字节奏和《{f['title']}》的镜头节奏。"
+            note = f"两部作品都标注了「{topic}」。哪一页的文字节奏，最像电影里的一个长镜头？"
+        elif relation == 3:
+            title, theme = b["era"]+" 与 "+f["era"], topic
+            note = f"把两个时代关于「{topic}」的故事并排放好。换一个年代，人物还有同样的选择吗？"
+        elif key in ("character", "knowledge", "motif"):
+            title, theme = {"character":"两个人的选择", "knowledge":"带着书里的问题看", "motif":"一处小小的巧合"}[key], topic
+            note = {"character":f"两位人物都面对「{topic}」。在哪个决定上，他们走向了不同的方向？",
+                    "knowledge":f"从书里的「{topic}」出发，哪一幕让你重新理解了这个概念？",
+                    "motif":f"试着在书页和镜头里寻找「{topic}」。它在两边分别意味着什么？"}[key]
         elif b["stars"] == 5 and f["status"] == "wish":
             title = "从五星图书到想看的电影"
         elif f["stars"] == 5 and b["status"] == "wish":
             title = "从五星电影到想读的书"
-        add(b, f, dict(book=b["key"], movie=f["key"], theme=theme, title=title, note=note))
+        intro, question = note.rsplit("。", 1) if "。" in note else (title, note)
+        mood_tags = set(b["tags"] + f["tags"] + b.get("moods", []) + f.get("moods", []) + [topic])
+        hints = {"想被治愈":{"治愈","温暖"}, "想独处":{"孤独","独处"}, "想动脑":{"推理","悬疑","思想实验"},
+                 "想被震撼":{"震撼","史诗"}, "想逃离现实":{"奇幻","冒险"}, "想理解自己":{"心理学","自我探索"}}
+        pairs.append(dict(book=b["key"], movie=f["key"], theme=theme, title=title, note=intro+"。",
+                          relation=RELATIONS[relation], question=question,
+                          moods=[m for m, tags in hints.items() if m in mood_tags or tags & mood_tags],
+                          explore="意外惊喜" if key=="motif" else "熟悉口味" if 5 in (b["stars"],f["stars"]) else "适度拓展",
+                          reading=b.get("reading","")))
     return pairs
+
+
+def lineup(pool):
+    groups = {kind: [] for kind in RELATIONS}
+    for pair in pool:
+        groups[pair["relation"]].append(pair)
+    slots = sorted(filter(bool, groups.values()), key=len)
+    best, budget = {}, 3000
+
+    # With very sparse catalogues the same book can be the only option for two slots.
+    def visit(index, chosen, used):
+        nonlocal best, budget
+        if len(chosen) > len(best):
+            best = chosen
+        if len(chosen) + len(slots) - index <= len(best):
+            return
+        for p in slots[index]:
+            budget -= 1
+            if budget < 0 or len(best) == len(slots):
+                return
+            works = {p["book"], p["movie"]}
+            if used.isdisjoint(works):
+                visit(index + 1, {**chosen, p["relation"]:p}, used | works)
+        visit(index + 1, chosen, used)
+
+    visit(0, {}, set())
+    return [best[k] for k in RELATIONS if k in best]
+
+
+def double_features(rows, curated=()):
+    return lineup(pair_pool(rows, curated))
 
 
 def personal(rows, kinds, uncertain, is_demo, *, pairs=None):
     icons = json.loads((ASSETS / "icons.json").read_text(encoding="utf-8"))
+    pool = pair_pool(rows, pairs or ())
+    selected = lineup(pool)
     payload = dict(rows=rows, kinds=kinds, labels=KINDS, partial=uncertain, demo=is_demo,
                    related=representatives(rows),
-                   pairs=double_features(rows) if pairs is None else pairs,
+                   pairs=selected, alternatives=[p for p in pool if p not in selected],
                    icons={k:base64.b64encode(v.encode()).decode() for k,v in icons.items()})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
-    script = (ASSETS / "journal.js").read_text(encoding="utf-8")
+    script = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("duets.js", "journal.js"))
     return document("豆瓣手账 · 私人版",
                     '<main id="journal"></main><main id="library" hidden></main>'
                     '<noscript>请使用支持 JavaScript 的浏览器打开。</noscript>',
-                    'const data='+data+';\n'+script)
+                    'const data='+data+';\n'+script, "duets.css")
 
 
 def aggregate(rows, kinds):
@@ -478,8 +574,9 @@ def output_folder(path):
     return path
 
 
-def save_reports(rows, kinds, uncertain, *, out=None, is_demo=False, year=None):
-    files = {"private.html":personal(rows,kinds,uncertain,is_demo),
+def save_reports(rows, kinds, uncertain, *, out=None, is_demo=False, year=None, pairs=None):
+    curated = read_rows(pairs)[0] if pairs else demo_pairs(rows) if is_demo else None
+    files = {"private.html":personal(rows,kinds,uncertain,is_demo,pairs=curated),
              "annual.html":annual(rows,kinds,uncertain,is_demo,year),
              "summary.html":poster(aggregate(rows,kinds),bool(uncertain),is_demo)}
     output = output_folder(out or Path.home()/".douban-journal"/dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
@@ -494,14 +591,14 @@ def save_reports(rows, kinds, uncertain, *, out=None, is_demo=False, year=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("books","movies","music","candidates","covers"):
+    for key in ("books","movies","music","candidates","covers","pairs"):
         parser.add_argument("--"+key, type=Path)
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--year", type=int, help="年度报告及海报初始年份，默认为最近有完成记录的一年")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
-    save_reports(*collect(args), out=args.out, is_demo=args.demo, year=args.year)
+    save_reports(*collect(args), out=args.out, is_demo=args.demo, year=args.year, pairs=args.pairs)
 
 
 if __name__ == "__main__":

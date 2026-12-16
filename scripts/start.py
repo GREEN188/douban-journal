@@ -348,7 +348,8 @@ def collect(page, kinds, full=False):
         known = {r["key"]: r for r in previous.get(kind, [])}
         for row in merged:
             prior = known.get(row["key"], {})
-            for key in ("creator", "work", "series", "part", "themes", "moods", "contrast", "viewpoint", "adaptation"):
+            for key in ("creator", "work", "series", "part", "themes", "moods", "contrast", "viewpoint", "adaptation",
+                        "era", "character", "knowledge", "motif", "reading"):
                 if prior.get(key) and not row.get(key):
                     row[key] = prior[key]
             if prior.get("reason") and row["status"] == "wish":
@@ -402,6 +403,7 @@ def main():
     parser.add_argument("--only", choices=SECTIONS, help="只读取图书或影视")
     parser.add_argument("--full", action="store_true", help="完整核对所选清单，包括旧记录的改分和删除")
     parser.add_argument("--candidates", type=Path, help="本机清单外候选文件")
+    parser.add_argument("--pairs", type=Path, help="本机核对过的书影策划文件")
     args = parser.parse_args()
     os.umask(0o077)
     kinds = [args.only] if args.only else list(SECTIONS)
@@ -409,7 +411,7 @@ def main():
     if args.candidates:
         rows = [r for r in rows if r["status"] != "outside"]
         build.add_candidates(rows, kinds, args.candidates)
-    output = build.save_reports(rows, kinds, uncertain)
+    output = build.save_reports(rows, kinds, uncertain, pairs=args.pairs)
     if not uncertain:
         try:
             remember_report(path, output, kinds, reset=args.full and not args.only)
