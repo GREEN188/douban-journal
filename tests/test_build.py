@@ -111,6 +111,33 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(film["minutes"], 88)
         self.assertNotIn("runtimeSource", film)
 
+    def test_series_only_affect_recommendations(self):
+        def item(title, kind="book", **kw):
+            return build.normalize(dict(title=title, status="wish") | kw, kind)
+
+        for first, later in [("千页 第一季 / Pages", "千页 第三季 / Pages Season 3"),
+                             ("星港（上）","星港（下）"), ("小港 上册", "小港 下册"),
+                             ("林中 01","林中2"), ("桥头(01)","桥头 2"), ("旧窗（第一卷）", "旧窗 第十一卷"),
+                             ("灯塔", "灯塔 特别篇"), ("Harbor S01", "Harbor Season 2"),
+                             ("Cloud Vol. 1", "Cloud Vol. 12"), ("岛 1", "岛 ２（完）")]:
+            a, b = item(first), item(later, reason="后续故事")
+            with self.subTest(first=first):
+                self.assertEqual(build.representatives([b, a]), {b["key"]:a["key"]})
+        self.assertEqual(build.representatives([item(s) for s in (
+            "纪事 2020", "纪事 2021", "城里", "城里的夏天", "方舟 1.2", "方舟 1.3", "A12", "A13")]), {})
+        read = item("浅滩 2", status="collect", rating=5, tags=["海岸"], date="2024")
+        wish = item("浅滩 1", tags=["星空"])
+        film = item("浅滩 第一季", "movie", tags=["海岸"])
+        sequel = item("浅滩 第二季", "movie", tags=["星空"])
+        rows = [read, wish, film, sequel]
+        self.assertEqual(build.representatives(rows), {wish["key"]:read["key"], sequel["key"]:film["key"]})
+        pairs = build.double_features(rows)
+        self.assertEqual([(p["book"], p["movie"]) for p in pairs], [(read["key"], film["key"])])
+        self.assertEqual(build.aggregate(rows, ["book"]), {"book": {2024:1}})
+        self.assertEqual(len(rows), 4)
+        a, b = item("风的尽头", series="四季", part=2), item("开端", series="四季", part=1)
+        self.assertEqual(build.representatives([a,b]), {a["key"]:b["key"]})
+
     def test_annual_limits_fields_and_escapes_html(self):
         title = "A</script><script>bad()</script>"
         item = build.normalize(dict(title=title, status="collect", date="2023-05-10",

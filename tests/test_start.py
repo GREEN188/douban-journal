@@ -186,6 +186,46 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_curated_reason_and_series_survive_filters_marks_and_undo(self):
+        from playwright.sync_api import sync_playwright
+
+        def book(title, **kw):
+            return start.build.normalize(dict(title=title, tags=["推理"], status="wish") | kw, "book")
+
+        note = "从《纸城》里那扇窗出发，这次留意谁拿着钥匙。"
+        rows = [book("纸城", status="collect", rating=5), book("风铃"),
+                book("旧城 第二卷", tags=["漫画"]), book("旧城 第一卷", reason=note, tags=["建筑"]),
+                book("沿岸 1", status="do"), book("沿岸 2"),
+                start.build.normalize(dict(title="旧城 3", reason="终篇"), "book", True)]
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(3500)
+            path = Path(tmp)/"private.html"
+            path.write_text(start.build.personal(rows, ["book"], [], True), encoding="utf-8")
+            view.goto(path.as_uri())
+            view.get_by_role("button", name="筛选", exact=True).click()
+            self.assertEqual(view.locator(".pick p").inner_text(), note)
+            view.get_by_label("图书题材").select_option("漫画")
+            self.assertEqual(view.locator(".pick").count(), 0)
+            view.get_by_text("清除筛选").click()
+            view.get_by_label("图书来源").select_option("outside")
+            self.assertEqual(view.locator(".pick").count(), 0)
+            view.get_by_text("清除筛选").click()
+            view.locator(".expand").click()
+            self.assertEqual(view.locator(".pick h3").all_text_contents(), ["旧城 第一卷", "风铃"])
+            view.locator(".pick").first.get_by_text("标为已读").click()
+            view.locator(".pick").first.get_by_text("保存", exact=True).click()
+            view.reload()
+            self.assertEqual(view.locator(".pick h3").inner_text(), "风铃")
+            view.get_by_text("书影记录与备份").click()
+            view.locator(".section").filter(has_text="下载备份").get_by_text("编辑评价").click()
+            view.get_by_text("撤销本地修改").click()
+            self.assertEqual(view.locator(".pick p").inner_text(), note)
+            browser.close()
+
     def test_independent_filters_backup_and_years(self):
         from playwright.sync_api import sync_playwright
 
@@ -350,7 +390,8 @@ class BrowserTests(unittest.TestCase):
             else:
                 number = 3 if wish else 2 if second else 1
                 path = f"subject/{number}/"
-                link = f'<a href="/{path}?from=list"><em>晴屿笔记 {number}</em></a>'
+                title = "渔港来信" if wish else f"晴屿笔记 {number}"
+                link = f'<a href="/{path}?from=list"><em>{title}</em></a>'
                 details = ('<span class="rating5-t"></span><span class="date">2025-04-15 读过</span>'
                            '<span class="tags">标签: 2022 航海 漫画</span><p class="comment">PrivateReview</p>')
                 total = 2 if book and not wish else 1
@@ -407,7 +448,7 @@ class BrowserTests(unittest.TestCase):
             self.assertIn('"tags":["航海","漫画"]', report)
             self.assertIn('"stars":5', report)
             self.assertNotIn("晴屿笔记", log.getvalue())
-            self.assertNotIn("晴屿笔记 3", (output/"annual.html").read_text(encoding="utf-8"))
+            self.assertNotIn("渔港来信", (output/"annual.html").read_text(encoding="utf-8"))
             for secret in (OWNER, "PrivateReview", "Mock name"):
                 self.assertNotIn(secret, log.getvalue()+"".join(p.read_text(encoding="utf-8") for p in output.iterdir()))
             context.close()

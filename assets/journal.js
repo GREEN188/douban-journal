@@ -258,7 +258,8 @@ const moods={
 };
 const general=new Set(['剧情','文学','电影','图书','小说','经典']);
 const traits=r=>[...new Set([...r.tags,...(r.themes||[])])].filter(t=>!general.has(t));
-const identities=r=>['name:'+r.name,...(r.work?['work:'+r.work]:[])];
+const seriesKey=r=>data.related[r.key]||r.key;
+const identities=r=>['series:'+seriesKey(r),'name:'+r.name,...(r.work?['work:'+r.work]:[])];
 function profile(k){
   const all=completed.filter(r=>r.kind===k);
   const totals=new Map(),recent=new Set(),anchors=new Map(),seen=new Set();
@@ -270,7 +271,7 @@ function profile(k){
       add(totals,t,r.stars-3);
       if(r.stars>=4){
         const list=anchors.get(t)||[];
-        if(list.length<6)list.push(r);
+        if(list.length<6&&!list.some(a=>seriesKey(a)===seriesKey(r)))list.push(r);
         anchors.set(t,list);
       }
     }
@@ -287,17 +288,47 @@ function rank(r,p){
   for(const a of new Set(tags.flatMap(t=>anchors.get(t)||[]))){
     const other=traits(a),shared=other.filter(t=>tags.includes(t));
     const value=shared.length/(tags.length+other.length-shared.length)*(a.stars/5);
-    if(value>similar){similar=value;anchor={row:a,tag:shared.includes(p.topic)?p.topic:shared[0]}}
+    if(value>similar){similar=value;anchor={row:a,shared}}
   }
   const mood=p.mood?(r.moods?.includes(p.mood)?1:0.5+0.5*mean(t=>Number(moods[r.kind][p.mood].includes(t)))):0;
   const recentMatch=mean(t=>Number(recent.has(t)));
   const discovery=seen.size?mean(t=>Number(!seen.has(t))):0;
   const score=35*affinity+25*similar+20*mood+10*recentMatch+10*discovery;
-  let reason=r.reason;
-  if(!reason&&anchor)reason='你给《'+anchor.row.title+'》打了'+anchor.row.stars+'星，两部作品都涉及「'+anchor.tag+'」。';
-  if(!reason&&p.mood)reason='符合你今晚「'+p.mood+'」的选择。';
-  if(!reason&&discovery)reason='试试你已完成记录中还没有的「'+tags.find(t=>!seen.has(t))+'」。';
-  return {row:r,score,reason:reason||(r.status==='wish'?'从你的'+labels[r.kind][2]+'中挑选。':'来自已导入的清单外候选。')};
+  return {row:r,score,anchor};
+}
+const prompts={
+  科幻:'如果只改变世界里的一条规则，最先变的会是谁的日常？',
+  机器人与人工智能:'这一次，留意谁先把机器当成了一个可以托付秘密的人。',
+  漫画:'试着在翻页前停一下。有哪一格，即使去掉对白也能看懂？',
+  心理学:'带着最近一次没想明白的对话去读，哪句话让你对当时的自己多懂了一点？',
+  纪实与社会:'读完以后，你最想坐下来和书里的哪一个人多聊一会儿？',
+  女性处境:'留意她第一次替自己做决定的那个瞬间，那时谁在场？',
+  鬼怪:'这次不妨想想，故事里最让人不安的，究竟是异类还是人？',
+  悬疑推理:'记住第一次让你起疑的细节，结尾再回头看它。',
+  亲情与家庭:'留意家人之间习以为常的小动作，谁在用它表达关心？',
+  动画:'留意一个小动作：角色还没开口，你是怎么知道它在想什么的？',
+  爱情:'留意两个人的距离，哪一次靠近或退后，比对白更动人？',
+  纪录片:'有哪个瞬间，让你想知道镜头之外还发生了什么？'
+};
+function reasonFor({row:r,anchor},p){
+  if(r.reason)return r.reason;
+  const tags=traits(r),seen=filtersByKind[r.kind].seen;
+  const question=t=>r.kind!=='music'&&Object.hasOwn(prompts,t)&&prompts[t];
+  if(anchor){
+    const {row:a,shared}=anchor;
+    const t=shared.includes(p.topic)?p.topic:shared.find(question)||shared[0];
+    const title=a.title.split(' / ')[0].split(' : ')[0];
+    const intro='你给《'+title+'》打过'+(a.stars===5?'五星':'四星')+'。';
+    const other=tags.find(s=>s!==t&&!shared.includes(s));
+    if(question(t))return intro+'这次也从「'+t+'」出发。'+question(t);
+    if(other)return intro+'顺着「'+t+'」这条线，这次看看它和「'+other+'」交汇的地方。';
+    return intro+'把它和这部作品放在一起，哪一处让你对「'+t+'」有了不同的理解？';
+  }
+  const t=p.topic||tags.find(question)||tags[0];
+  if(question(t))return (p.mood?'今晚想「'+p.mood+'」？':'')+question(t);
+  if(p.mood)return '符合你今晚「'+p.mood+'」的选择。';
+  if(seen.size&&tags.some(t=>!seen.has(t)))return '试试你已完成记录中还没有的「'+tags.find(t=>!seen.has(t))+'」。';
+  return r.status==='wish'?'从你的'+labels[r.kind][2]+'中挑选。':'来自已导入的清单外候选。';
 }
 // A small, deterministic print for records with no usable artwork.
 function journalCover(key, title, kind) {
@@ -384,13 +415,16 @@ function selectTopic(value){
 function picks(k){
   const p=preferences[k],medium=labels[k][0],all=rows.filter(r=>r.kind===k);
   const blocked=new Set(all.filter(r=>r.status!=='wish'&&r.status!=='outside').flatMap(identities));
-  const candidates=all.filter(r=>['wish','outside'].includes(r.status)&&!identities(r).some(id=>blocked.has(id)));
+  const candidates=all.filter(r=>['wish','outside'].includes(r.status)&&seriesKey(r)===r.key
+    &&!identities(r).some(id=>blocked.has(id)));
   const available=candidates.filter(r=>!p.source||r.status===p.source);
   const matches=available.filter(r=>(!p.topic||r.tags.includes(p.topic))
     &&(!p.minutes||(r.minutes&&r.minutes<=Number(p.minutes)))
     &&(!p.mood||r.moods?.includes(p.mood)||moods[k][p.mood].some(t=>r.tags.includes(t))));
   const ranked=matches.map(r=>rank(r,p)).sort((a,b)=>Number(a.row.status==='outside')-Number(b.row.status==='outside')
-    ||b.score-a.score||Number(!!b.row.reason)-Number(!!a.row.reason)||byDate(a.row,b.row));
+    ||Number(!!b.row.reason)-Number(!!a.row.reason)
+    ||(a.row.pickOrder??Number.MAX_SAFE_INTEGER)-(b.row.pickOrder??Number.MAX_SAFE_INTEGER)
+    ||b.score-a.score||byDate(a.row,b.row));
   const inside=[],outside=[];
   for(const item of ranked){
     const ids=identities(item.row);
@@ -430,7 +464,7 @@ function picks(k){
   const n=more?3:1;
   if(choices.length<=n)p.offset=0;
   for(let i=0;i<Math.min(n,choices.length);i++){
-    const {row:r,reason}=choices[(p.offset+i)%choices.length];
+    const choice=choices[(p.offset+i)%choices.length],r=choice.row,reason=reasonFor(choice,p);
     const origin=r.status==='wish'?'来自'+labels[k][2]:partial.includes(k)?'清单外 · 待核对':'清单外推荐';
     const detail=tag([r.creator,...r.tags.slice(0,2)].filter(Boolean).join(' · '));
     if(k==='movie'){

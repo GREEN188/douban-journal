@@ -119,9 +119,11 @@ def normalize(row, kind, candidate=False):
                 stars=stars if status == "collect" else 0)
     if subject:
         item["subject"] = subject
-    for key in ("work", "adaptation", "reason"):
+    for key in ("work", "series", "adaptation", "reason"):
         if field(row, key):
             item[key] = field(row, key)[:300]
+    if item.get("series") and re.fullmatch(r"[1-9]\d{0,3}", field(row, "part")):
+        item["part"] = int(field(row, "part"))
     for key in ("themes", "moods"):
         values = labels({"tags": row.get(key)})
         if values:
@@ -158,8 +160,8 @@ def demo():
                 month = dates[j] if i == 5 else 12-j%12
                 rows.append(normalize(dict(title=title, date=f"{2020+i}-{month:02d}-{26-(n-j)%21:02d}",
                                            tags=[tag], rating=5 if recent else (2,4,3,5,4,3,4)[j%7], status="collect"), kind))
-        for j in range(9):
-            rows.append(normalize(dict(title=("云上的邮局", "灯塔的第七夜", "雨天的铜管")[k]+f" {j+1}",
+        for j, place in enumerate(("云上", "北岸", "长街", "山谷", "雨中", "小岛", "海边", "旧城", "林间")):
+            rows.append(normalize(dict(title=place+("的邮局", "灯塔的第七夜", "的铜管")[k],
                                        tags=[genres[j%4]], status="wish"), kind))
     for i, row in enumerate(r for r in rows if r["kind"] == "movie" and r["status"] == "wish"):
         row["minutes"] = (84, 108, 139)[i % 3]
@@ -250,6 +252,83 @@ def document(title, body, script="", extra_css=""):
             ('<script>'+script+'</script>' if script else '')+'</body></html>')
 
 
+PART = r"(?:\d{1,3}|[一二三四五六七八九十百零〇两]{1,5})"
+VOLUME = re.compile(
+    rf"[\s·•.:(\-]*(?:第?\s*(?P<cn>{PART})\s*[季卷册部集篇]|"
+    r"(?P<section>[上中下])(?:卷|册|篇|部)(?=$|\s|\))|"
+    r"(?:\bseason|\bvol(?:ume)?|\bpart|\bs|年番|ova)\.?\s*(?P<en>\d{1,3})(?!\d)|"
+    rf"\((?P<bracket>{PART}|[上中下])\)|\((?:全|共){PART}[卷册本集部]\)|"
+    r"(?<![\d.])(?P<num>\d{1,3})(?:[-~]\d{1,3})?$|"
+    r"(?P<extra>续章|续篇|特别篇|特別篇|番外篇|剧场版|最终季|完结篇))", re.I)
+
+
+def part_number(text):
+    if not text:
+        return 1
+    if text.isdigit():
+        return int(text)
+    if text in ("上", "中", "下"):
+        return "上中下".index(text) + 1
+    if not re.fullmatch(PART, text):
+        return 1000
+    value, digit = 0, 0
+    for c in text.replace("〇", "零").replace("两", "二"):
+        if c in "十百":
+            value += (digit or 1) * (10 if c == "十" else 100)
+            digit = 0
+        else:
+            digit = "零一二三四五六七八九".index(c)
+    return value + digit
+
+
+def series_part(row):
+    """Only strip identifiable volume markers, never titles like a year or a decimal."""
+    if row.get("series"):
+        return ("explicit", row["series"]), row.get("part", 1)
+    title = unicodedata.normalize("NFKC", row["title"]).split(" / ")[0].split(":")[0].strip()
+    title = re.sub(r"(?<=\d)\s*\((?:完|完结)\)$", "", title)
+    match = VOLUME.search(title)
+    # A bare number on an English title needs a boundary (not a model name).
+    if match and match["num"] and re.search(r"(?:[a-z]|\d\.)$", title[:match.start("num")], re.I):
+        match = None
+    stem = title[:match.start()].strip() if match else title
+    if not stem or (stem.isdecimal() and match and match["num"]):
+        stem, match = title, None
+    key = re.sub(r"[\W_]+", "", stem.casefold()) or row["key"]
+    part = part_number(next((v for v in match.groups() if v), None)) if match else 1
+    return ("title", key), part
+
+
+def representatives(rows):
+    """Map non-leading entries to one representative without altering the archive."""
+    groups, parents, order = {}, {}, {}
+
+    def root(k):
+        while parents[k] != k:
+            parents[k] = parents[parents[k]]
+            k = parents[k]
+        return k
+
+    for r in rows:
+        k = r["key"]
+        parents[k] = k
+        series, part = series_part(r) if r["kind"] != "music" else (("title", r["name"]), 1)
+        order[k] = ({"collect":0, "do":1, "wish":2, "outside":2}[r["status"]],
+                    part, r["status"] == "outside", not r.get("reason"), r.get("pickOrder", 1000))
+        ids = [series, ("name", r["name"])]
+        if r.get("work"):
+            ids.append(("work", r["work"]))
+        for identity in ids:
+            first = groups.setdefault((r["kind"], identity), k)
+            parents[root(k)] = root(first)
+    winners = {}
+    for k in parents:
+        group = root(k)
+        if group not in winners or order[k] < order[winners[group]]:
+            winners[group] = k
+    return {k: winners[root(k)] for k in parents if k != winners[root(k)]}
+
+
 def double_features(rows, curated=()):
     """Build an evidence-backed shortlist. Never pair by date or title alone."""
     def identities(r):
@@ -264,7 +343,8 @@ def double_features(rows, curated=()):
                 if tag not in {"剧情", "经典", "电影", "图书", "动画", "漫画", "文学小说", "小说", "文学"}:
                     yield key, tag
 
-    eligible = {r["key"]: r for r in rows if r["kind"] in ("book", "movie")
+    others = representatives(rows)
+    eligible = {r["key"]: r for r in rows if r["kind"] in ("book", "movie") and r["key"] not in others
                 and r["status"] != "outside" and r["stars"] not in (1, 2)}
     used, topics, pairs = set(), set(), []
 
@@ -330,6 +410,7 @@ def double_features(rows, curated=()):
 def personal(rows, kinds, uncertain, is_demo, *, pairs=None):
     icons = json.loads((ASSETS / "icons.json").read_text(encoding="utf-8"))
     payload = dict(rows=rows, kinds=kinds, labels=KINDS, partial=uncertain, demo=is_demo,
+                   related=representatives(rows),
                    pairs=double_features(rows) if pairs is None else pairs,
                    icons={k:base64.b64encode(v.encode()).decode() for k,v in icons.items()})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")

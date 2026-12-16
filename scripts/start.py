@@ -348,9 +348,13 @@ def collect(page, kinds, full=False):
         known = {r["key"]: r for r in previous.get(kind, [])}
         for row in merged:
             prior = known.get(row["key"], {})
-            for key in ("creator", "work", "themes", "moods", "contrast", "viewpoint", "adaptation"):
+            for key in ("creator", "work", "series", "part", "themes", "moods", "contrast", "viewpoint", "adaptation"):
                 if prior.get(key) and not row.get(key):
                     row[key] = prior[key]
+            if prior.get("reason") and row["status"] == "wish":
+                row["reason"] = prior["reason"]
+                if "pickOrder" in prior:
+                    row["pickOrder"] = prior["pickOrder"]
             if prior.get("minutes"):
                 row.setdefault("minutes", prior["minutes"])
                 if row["minutes"] == prior["minutes"] and prior.get("runtimeSource"):
