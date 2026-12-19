@@ -380,7 +380,7 @@ def pair_pool(rows, curated=()):
 
     others = representatives(rows)
     eligible = {r["key"]: r for r in rows if r["kind"] in ("book", "movie") and r["key"] not in others
-                and r["stars"] not in (1, 2)}
+                and r["status"] != "do" and r["stars"] not in (1, 2)}
     pairs, included = [], set()
     for item in curated:
         if not isinstance(item, dict) or item.get("relation") not in RELATIONS:
@@ -422,7 +422,12 @@ def pair_pool(rows, curated=()):
                     score += book["stars"] + film["stars"] + 8 * ((book["status"] == "wish") != (film["status"] == "wish"))
                     candidates.append((score, key, topic, book, film))
     counts = Counter()
-    for _, key, topic, b, f in sorted(candidates, key=lambda c: c[0], reverse=True):
+    # Reserve the bounded shortlist for new work before considering retrospectives.
+    def priority(candidate):
+        score, _, _, b, f = candidate
+        return (b["status"] != "collect" and f["status"] != "collect", score)
+
+    for _, key, topic, b, f in sorted(candidates, key=priority, reverse=True):
         ids = b["key"], f["key"]
         if ids in included:
             continue
@@ -501,12 +506,54 @@ def double_features(rows, curated=()):
     return lineup(pair_pool(rows, curated))
 
 
-def personal(rows, kinds, uncertain, is_demo, *, pairs=None):
+def recent_weights(rows, edition=0):
+    """Use only dated completions. A neutral rating is not a genre preference."""
+    dated = sorted((r for r in rows if r["status"] == "collect" and r["date"]),
+                   key=lambda r: r["date"], reverse=True)
+    counts, interests, feedback = Counter(), Counter(), {}
+    for r in dated:
+        kind = r["kind"]
+        counts[kind] += 1
+        if counts[kind] > 12 or not r["stars"]:
+            continue
+        weight = (13 - counts[kind]) / 12
+        feedback[r["key"]] = (r["stars"], weight)
+        for tag in set(r["tags"] + r.get("themes", [])) - {"剧情", "经典", "电影", "图书", "小说", "文学"}:
+            interests[kind, tag] += weight * (r["stars"] - 3)
+
+    result = {}
+    for r in rows:
+        if r["status"] not in ("wish", "outside"):
+            continue
+        tags = set(r["tags"] + r.get("themes", []))
+        score = sum(interests[r["kind"], t] for t in tags) / max(len(tags), 1)
+        # An optional, explicitly curated connection, never the text of a review.
+        link = r.get("focusFor", {})
+        stars, weight = feedback.get(link.get("key"), (0, 0))
+        if stars and stars == link.get("stars") and link.get("edition") == edition:
+            score += 6 * weight
+        if score:
+            result[r["key"]] = round(score, 3)
+    return result
+
+
+def personal(rows, kinds, uncertain, is_demo, *, pairs=None, previous=None):
     icons = json.loads((ASSETS / "icons.json").read_text(encoding="utf-8"))
     pool = pair_pool(rows, pairs or ())
-    selected = lineup(pool)
+    available = {r["key"] for r in rows if r["status"] in ("wish", "outside")}
+    edition = (previous or {}).get("edition", 0)
+    weights = recent_weights(rows, edition)
+    recent = (previous or {}).get("lastSpread", [])
+
+    def priority(p):
+        keys = [p["book"], p["movie"]]
+        return sum(weights.get(k, 0) for k in keys) - (4 if keys in recent else 0)
+
+    fresh = [p for p in pool if p["book"] in available and p["movie"] in available]
+    selected = lineup(sorted(fresh, key=priority, reverse=True)) if not is_demo else lineup(fresh)
     payload = dict(rows=rows, kinds=kinds, labels=KINDS, partial=uncertain, demo=is_demo,
-                   related=representatives(rows),
+                   related=representatives(rows), curated=bool(pairs), lastSpread=recent,
+                   edition=edition,
                    pairs=selected, alternatives=[p for p in pool if p not in selected],
                    icons={k:base64.b64encode(v.encode()).decode() for k,v in icons.items()})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
@@ -574,9 +621,9 @@ def output_folder(path):
     return path
 
 
-def save_reports(rows, kinds, uncertain, *, out=None, is_demo=False, year=None, pairs=None):
-    curated = read_rows(pairs)[0] if pairs else demo_pairs(rows) if is_demo else None
-    files = {"private.html":personal(rows,kinds,uncertain,is_demo,pairs=curated),
+def save_reports(rows, kinds, uncertain, *, out=None, is_demo=False, year=None, pairs=None, previous=None):
+    curated = read_rows(pairs)[0] if pairs else demo_pairs(rows) if is_demo else (previous or {}).get("curated")
+    files = {"private.html":personal(rows,kinds,uncertain,is_demo,pairs=curated,previous=previous),
              "annual.html":annual(rows,kinds,uncertain,is_demo,year),
              "summary.html":poster(aggregate(rows,kinds),bool(uncertain),is_demo)}
     output = output_folder(out or Path.home()/".douban-journal"/dt.datetime.now().strftime("%Y%m%d-%H%M%S"))

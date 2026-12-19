@@ -60,7 +60,7 @@ def remember_report(path, folder, kinds, *, reset=False):
     os.replace(temp.name, path)
 
 
-def previous_rows(path, kinds):
+def previous_rows(path, kinds, *, editorial=None):
     index = load_index(path)
     cached, result = {}, {}
     for kind in kinds:
@@ -93,6 +93,14 @@ def previous_rows(path, kinds):
             result[kind] = [build.separate_topics(row) for row in data["rows"] if row["kind"] == kind]
         except (OSError, KeyError, TypeError, ValueError):
             raise Stopped(RECHECK)
+    if editorial is not None and {"book", "movie"} <= result.keys() and len(cached) == 1:
+        # Reuse only a joint, account- and digest-checked snapshot, never another user's pairs.
+        data, _ = next(iter(cached.values()))
+        editorial["lastSpread"] = data.get("lastSpread", [])
+        editorial["edition"] = data.get("edition", 0)
+        editorial["shown"] = [[p["book"], p["movie"]] for p in data.get("pairs", [])]
+        if data.get("curated"):
+            editorial["curated"] = data["pairs"] + data["alternatives"]
     return result
 
 
@@ -331,7 +339,8 @@ def merge_recent(pages, old):
 def collect(page, kinds, full=False):
     owner = login(page)
     path = index_path(owner)
-    previous = {} if full else previous_rows(path, kinds)
+    editorial = {}
+    previous = {} if full else previous_rows(path, kinds, editorial=editorial)
     records, uncertain, seen = [], [], set()
     for kind in kinds:
         old = {status: {r["key"]: r for r in previous.get(kind, []) if r["status"] == status}
@@ -352,10 +361,10 @@ def collect(page, kinds, full=False):
                         "era", "character", "knowledge", "motif", "reading"):
                 if prior.get(key) and not row.get(key):
                     row[key] = prior[key]
-            if prior.get("reason") and row["status"] == "wish":
-                row["reason"] = prior["reason"]
-                if "pickOrder" in prior:
-                    row["pickOrder"] = prior["pickOrder"]
+            if prior and row["status"] == "wish":
+                for key in ("reason", "pickOrder", "focusFor"):
+                    if key in prior:
+                        row[key] = prior[key]
             if prior.get("minutes"):
                 row.setdefault("minutes", prior["minutes"])
                 if row["minutes"] == prior["minutes"] and prior.get("runtimeSource"):
@@ -370,7 +379,13 @@ def collect(page, kinds, full=False):
         raise Stopped("没有找到所选范围的书影记录，未生成报告。")
     if uncertain:
         print("部分清单没有显示总数，报告已标注覆盖未核实。")
-    return records, kinds, uncertain, path
+    def snapshot(rows):
+        return {(r["key"], r["status"], r["date"], r["stars"], tuple(r["tags"])) for r in rows}
+
+    if "shown" in editorial and snapshot(records) != snapshot(r for group in previous.values() for r in group):
+        editorial["lastSpread"] = editorial["shown"]
+        editorial["edition"] += 1
+    return records, kinds, uncertain, path, editorial
 
 
 def from_browser(kinds, full=False):
@@ -407,11 +422,11 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     kinds = [args.only] if args.only else list(SECTIONS)
-    rows, kinds, uncertain, path = from_browser(kinds, args.full)
+    rows, kinds, uncertain, path, editorial = from_browser(kinds, args.full)
     if args.candidates:
         rows = [r for r in rows if r["status"] != "outside"]
         build.add_candidates(rows, kinds, args.candidates)
-    output = build.save_reports(rows, kinds, uncertain, pairs=args.pairs)
+    output = build.save_reports(rows, kinds, uncertain, pairs=args.pairs, previous=editorial)
     if not uncertain:
         try:
             remember_report(path, output, kinds, reset=args.full and not args.only)

@@ -133,7 +133,7 @@ function editor(row){
       }catch{msg.textContent='浏览器未允许本地保存，记录未更改。';return}
       if(reset)stored.delete(row.key);else stored.set(row.key,edit);
       changeMark(row,reset?{}:edit);
-      render();
+      render(!!node.closest('.dt-stage'));
       notify(reset?'已撤销本地修改':'已保存在本机');
       if(!library.hidden)showLibrary(false);
     };
@@ -263,7 +263,7 @@ const seriesKey=r=>data.related[r.key]||r.key;
 const identities=r=>['series:'+seriesKey(r),'name:'+r.name,...(r.work?['work:'+r.work]:[])];
 function profile(k){
   const all=completed.filter(r=>r.kind===k);
-  const totals=new Map(),recent=new Set(),anchors=new Map(),seen=new Set();
+  const totals=new Map(),anchors=new Map(),seen=new Set(),recent=new Map();
   const add=(map,key,delta)=>map.set(key,(map.get(key)||0)+delta);
   for(const r of all){
     for(const t of traits(r)){
@@ -277,11 +277,13 @@ function profile(k){
       }
     }
   }
-  for(const r of all.filter(r=>r.date&&r.stars>=4).slice(0,12))for(const t of traits(r))recent.add(t);
-  return {totals,anchors,recent,seen};
+  all.filter(r=>r.date).slice(0,12).forEach((r,i)=>{
+    if(r.stars)for(const t of traits(r))add(recent,t,(r.stars-3)*(12-i)/12);
+  });
+  return {totals,anchors,seen,recent};
 }
 function rank(r,p){
-  const {totals,anchors,recent,seen}=filtersByKind[r.kind],tags=traits(r);
+  const {totals,anchors,seen,recent}=filtersByKind[r.kind],tags=traits(r);
   const mean=fn=>tags.reduce((sum,t)=>sum+fn(t),0)/Math.max(1,tags.length);
   // Bounded mean and Jaccard similarity avoid rewarding a long list of tags.
   const affinity=mean(t=>Math.tanh((totals.get(t)||0)/4));
@@ -292,10 +294,13 @@ function rank(r,p){
     if(value>similar){similar=value;anchor={row:a,shared}}
   }
   const mood=p.mood?(r.moods?.includes(p.mood)?1:0.5+0.5*mean(t=>Number(moods[r.kind][p.mood].includes(t)))):0;
-  const recentMatch=mean(t=>Number(recent.has(t)));
+  const recentMatch=Math.tanh(mean(t=>recent.get(t)||0)/3);
   const discovery=seen.size?mean(t=>Number(!seen.has(t))):0;
   const score=35*affinity+25*similar+20*mood+10*recentMatch+10*discovery;
-  return {row:r,score,anchor};
+  const link=r.focusFor,source=link&&pairRows.get(link.key);
+  const focused=source?.status==='collect'&&source.stars===link.stars&&link.edition===data.edition
+    &&completed.find(item=>item.kind===source.kind&&item.date)===source;
+  return {row:r,score,anchor,focused};
 }
 const prompts={
   科幻:'如果只改变世界里的一条规则，最先变的会是谁的日常？',
@@ -424,14 +429,24 @@ function picks(k){
     &&(!p.mood||r.moods?.includes(p.mood)||moods[k][p.mood].some(t=>r.tags.includes(t))));
   const ranked=matches.map(r=>rank(r,p)).sort((a,b)=>Number(a.row.status==='outside')-Number(b.row.status==='outside')
     ||Number(!!b.row.reason)-Number(!!a.row.reason)
+    ||Number(b.focused)-Number(a.focused)
+    ||b.score-a.score
     ||(a.row.pickOrder??Number.MAX_SAFE_INTEGER)-(b.row.pickOrder??Number.MAX_SAFE_INTEGER)
-    ||b.score-a.score||byDate(a.row,b.row));
+    ||byDate(a.row,b.row));
   const inside=[],outside=[];
   for(const item of ranked){
     const ids=identities(item.row);
     if(ids.some(id=>blocked.has(id)))continue;
     ids.forEach(id=>blocked.add(id));
     (item.row.status==='wish'?inside:outside).push(item);
+  }
+  // A new edition can lead with a close match, not an unrelated random item.
+  for(const group of [inside,outside]){
+    if(!data.edition||group.length<2||group[0].focused)continue;
+    const end=group.findIndex(item=>!!item.row.reason!==!!group[0].row.reason||group[0].score-item.score>8);
+    const count=end<0?group.length:end;
+    const offset=data.edition%count;
+    group.splice(0,count,...group.slice(offset,count),...group.slice(0,offset));
   }
   const choices=[];
   for(let i=0;i<Math.max(inside.length,outside.length);i++){
@@ -677,14 +692,14 @@ function drawLog(limit=30){
   if(!matches.length)logResults.append(tag(term?'暂无匹配记录':'还没有本地记录。'));
   if(matches.length>limit)logResults.append(button('查看更多 · 共 '+matches.length+' 条',()=>drawLog(limit+30),'text'));
 }
-function render(){
+function render(keepDuet=false){
   completed=db.filter(r=>r.status==='collect').sort(byDate);
   for(const k of kinds)filtersByKind[k]=profile(k);
   totals.replaceChildren(...['collect','wish'].flatMap((s,i)=>kinds.map(k=>{
     const b=button(labels[k][i+1],()=>openIndex(k,s),k+' '+s);
     b.append(icon('arrow-up-right'),box('amount',el('strong','',sum(db,k,s).toLocaleString()),labels[k][4]));return b;
   })));
-  drawChart();drawTopics();drawPicks();duet.draw();drawTrends();drawLog();
+  drawChart();drawTopics();drawPicks();duet.draw(keepDuet);drawTrends();drawLog();
   recent.replaceChildren(list(kinds.flatMap(k=>completed.filter(r=>r.kind===k).slice(0,3)).sort(byDate),3*kinds.length));
   marks.querySelector('summary small').textContent='五星 '+completed.filter(r=>r.stars===5).length+' 条';
   reviews.replaceChildren(...kinds.map(k=>{

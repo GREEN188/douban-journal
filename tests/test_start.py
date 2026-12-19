@@ -95,6 +95,42 @@ class AutoTests(unittest.TestCase):
         self.assertEqual(rows[0]["minutes"], 89)
         self.assertEqual(rows[0]["runtimeSource"], "https://example.org/a")
 
+    def test_joint_update_keeps_editorial_pool_but_refreshes_the_spread(self, _):
+        rows = start.build.demo()
+        curated = start.build.demo_pairs(rows)
+        kinds = ["book", "movie"]
+        rows = [r for r in rows if r["kind"] in kinds]
+        with TemporaryDirectory() as temp, patch.object(Path, "home", return_value=Path(temp)):
+            path = start.index_path(OWNER)
+            folder = path.parent.parent/dt.datetime(2025, 1, 1).strftime("%Y%m%d-%H%M%S")
+            folder.mkdir(parents=True)
+            report = start.build.personal(rows, kinds, [], False, pairs=curated)
+            (folder/"private.html").write_text(report, encoding="utf-8")
+            start.remember_report(path, folder, kinds)
+
+            def refresh():
+                def page(_page, _owner, kind, status, *_args):
+                    items = [r.copy() for r in rows if r["kind"] == kind and r["status"] == status]
+                    return items, len(items), False
+
+                with patch.object(start, "login", return_value=OWNER), patch.object(start, "identify", return_value=OWNER), \
+                        patch.object(start, "read_list", side_effect=page):
+                    return start.collect(None, kinds)[-1]
+
+            self.assertEqual(refresh()["edition"], 0)
+            film = next(r for r in rows if r["key"] == curated[0]["movie"])
+            film.update(status="collect", stars=3, date="2026-02-01")
+            editorial = refresh()
+            self.assertEqual(editorial["edition"], 1)
+            self.assertEqual(len(editorial["curated"]), len(curated))
+            updated = start.build.personal(rows, kinds, [], False, pairs=editorial["curated"], previous=editorial)
+            data = json.JSONDecoder().raw_decode(updated.split("const data=", 1)[1])[0]
+            self.assertEqual(len(data["pairs"]), 8)
+            self.assertNotIn(film["key"], [p["movie"] for p in data["pairs"]])
+            other = {}
+            start.previous_rows(start.index_path("other"), kinds, editorial=other)
+            self.assertFalse(other)
+
     def test_unknown_or_inconsistent_tail_stops(self, _):
         previous = {"book:12": {}, "book:13": {}, "book:14": {}}
         for span in ("1-1 / 2", ""):
@@ -186,6 +222,49 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_new_ratings_override_old_order_and_finished_alternatives(self):
+        from playwright.sync_api import sync_playwright
+
+        def work(title, topic, kind="movie", **extra):
+            return start.build.normalize(dict(title=title, tags=[topic], status="wish") | extra, kind)
+
+        seen = work("昨日来信", "航海", status="collect", rating=3, date="2026-02-01")
+        liked = work("雨港", "城市", status="collect", rating=5, date="2026-01-31")
+        first = dict(work("晚灯", "航海", reason="远航"), pickOrder=1)
+        second = dict(work("长街", "城市", reason="归途"), pickOrder=2)
+        book = work("潮水", "航海", "book")
+        rows = [seen, liked, first, second, book]
+        pairs = [dict(book=book["key"], movie=r["key"], relation="灵魂共振", title=r["title"],
+                      theme="远行", note="潮声", question="归期？") for r in (seen, first, second)]
+        weights = start.build.recent_weights(rows)
+        self.assertNotIn(first["key"], weights)
+        self.assertGreater(weights[second["key"]], 0)
+        link = dict(key=seen["key"], stars=3, edition=2)
+        first["focusFor"] = link
+        self.assertGreater(start.build.recent_weights(rows, 2)[first["key"]], 0)
+        self.assertNotIn(first["key"], start.build.recent_weights(rows, 3))
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(4000)
+            path = Path(tmp)/"private.html"
+            path.write_text(start.build.personal(rows, ["book","movie"], [], False, pairs=pairs), encoding="utf-8")
+            view.goto(path.as_uri())
+            self.assertEqual(view.locator(".pick-list.movie .pick h3").text_content(), second["title"])
+            view.get_by_text("锁定图书").click()
+            for _ in range(3):
+                view.get_by_text("换电影", exact=True).click()
+                self.assertNotIn(seen["title"], view.locator(".dt-stage").inner_text())
+            second["status"] = "collect"
+            second["stars"] = 3
+            path.write_text(start.build.personal(rows, ["book","movie"], [], False, pairs=pairs), encoding="utf-8")
+            view.reload()
+            self.assertEqual(view.locator(".pick-list.movie .pick h3").text_content(), first["title"])
+            self.assertEqual(view.locator(".dt-stage .movie h3").text_content(), first["title"])
+            browser.close()
+
     def test_curated_reason_and_series_survive_filters_marks_and_undo(self):
         from playwright.sync_api import sync_playwright
 
@@ -348,7 +427,11 @@ class BrowserTests(unittest.TestCase):
             pair.get_by_role("button", name="下一组书影").click()
             self.assertEqual(pair.locator(".movie h3").text_content(), "晚风")
             view.reload()
-            pair.get_by_role("button", name="下一组书影").click()
+            self.assertTrue(pair.locator(".pair-pager").is_hidden())
+            self.assertNotIn("风帆", pair.inner_text())
+            view.get_by_text("双拼筛选").click()
+            view.get_by_label("双拼作品状态").select_option("经典重温")
+            self.assertEqual(pair.locator(".movie h3").text_content(), "风帆")
             pair.locator(".movie").get_by_text("编辑评价").click()
             self.assertEqual(pair.get_by_label("随笔", exact=True).input_value(), "晚风吹过")
             pair.get_by_text("撤销本地修改").click()
@@ -377,7 +460,11 @@ class BrowserTests(unittest.TestCase):
             pool = start.build.demo_pairs(rows)
             by_key = {r["key"]:r for r in rows}
             by_key[pool[2]["movie"]].pop("minutes")
-            by_key[pool[3]["book"]].update(status="collect", stars=5)
+            favorite = start.build.normalize(dict(title="归航", status="collect", rating=5), "book")
+            rows.append(favorite)
+            pool.append(dict(pool[3], book=favorite["key"]))
+            # After both works are marked, only a fully distinct alternative remains.
+            pool.append(dict(pool[8], book=pool[9]["book"]))
             by_key[pool[4]["movie"]].update(status="outside")
             path = Path(tmp)/"private.html"
             path.write_text(start.build.personal(rows, list(start.build.KINDS), [], True, pairs=pool), encoding="utf-8")
@@ -429,6 +516,8 @@ class BrowserTests(unittest.TestCase):
             view.evaluate("localStorage.clear()")
             view.reload()
             view.locator("input[type=file]").set_input_files(event.value.path())
+            section.locator(".dt-shelf summary").click()
+            section.locator(".dt-saved button").click()
             self.assertEqual(section.get_by_label("双拼手记").input_value(), "第一盏灯")
             self.assertFalse(errors)
             browser.close()

@@ -58,7 +58,7 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
   }
   try{restore(JSON.parse(localStorage.getItem(storageKey)),false)}catch{}
   const filter={},controls=div('dt-controls'),fields={};
-  let current=pool[0],pin='',spread=new Map();
+  let current,displayed,pin='',spread=new Map();
   const nav=div('dt-nav'),stage=div('dt-stage'),shelf=make('details','dt-shelf');
   const message=make('small','dt-status');
   message.setAttribute('role','status');
@@ -75,34 +75,37 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
   toolbar.append(tune,clear);
   const selected=div('dt-selected');
   function field(key,label,options){
-    const input=make('select','',new Option('不限',''));
+    const input=make('select','',new Option(key==='status'?'全部未看未读':'不限',''));
     input.ariaLabel='双拼'+label;
     for(const text of options)input.add(new Option(text,text));
-    input.onchange=()=>{filter[key]=input.value;draw()};
+    input.onchange=()=>{filter[key]=input.value;displayed=null;draw()};
     fields[key]=input;
     controls.append(make('label','',label,input));
   }
   field('mood','今晚的心情',['想被治愈','想独处','想动脑','想被震撼','想逃离现实','想理解自己']);
   field('relation','配对关系',relations);
   field('theme','探索主题',[...new Set(pool.flatMap(themes))]);
-  field('status','作品状态',['全部未看未读','五星旧爱带新作','经典重温']);
+  field('status','作品状态',['五星旧爱带新作','经典重温','全部状态']);
   field('source','推荐来源',['我的清单','清单之外','混合推荐']);
   field('minutes','电影时长',['90 分钟内','120 分钟内','150 分钟内']);
   field('reading','阅读负担',['短篇','漫画','轻阅读','长篇','深度阅读']);
   field('explore','探索程度',['熟悉口味','适度拓展','意外惊喜']);
   function reset(){
     for(const k of Object.keys(fields))fields[k].value=filter[k]='';
-    pin='';current=pool[0];spread.clear();draw();
+    pin='';current=displayed=null;spread.clear();draw();
   }
   function matches(p){
     const f=filter;
+    if(p.archived||[p.book,p.movie].some(r=>r.status==='do'))return false;
     if(pin&&p[pin].key!==current[pin].key)return false;
     if(f.relation&&f.relation!==p.relation||f.mood&&!p.moods.includes(f.mood)
        ||f.theme&&!themes(p).includes(f.theme)||f.reading&&!readings(p).includes(f.reading)
        ||f.explore&&f.explore!==p.explore)return false;
     if(f.minutes&&!(p.movie.minutes>0&&p.movie.minutes<=parseInt(f.minutes,10)))return false;
     if(f.source&&inside(p)!==({'我的清单':2,'清单之外':0,'混合推荐':1})[f.source])return false;
-    return !f.status||({'全部未看未读':!progress(p),'五星旧爱带新作':progress(p)===1&&starred(p),'经典重温':progress(p)===2})[f.status];
+    if(!f.status)return !progress(p);
+    if(f.status==='全部状态')return true;
+    return ({'五星旧爱带新作':progress(p)===1&&starred(p),'经典重温':progress(p)===2})[f.status];
   }
   function remember(p,update){
     const key=id(p),previous=saved.get(key),value={favorite:false,note:'',...previous,...update};
@@ -123,7 +126,7 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
     for(const p of entries){
       const entry=saved.get(id(p));
       const open=control(name(p.book)+' × '+name(p.movie),entry.favorite?'bookmark':'notebook-pen',()=>{
-        reset();current=p;draw();host.scrollIntoView({block:'start'});
+        reset();displayed=current=p;draw();host.scrollIntoView({block:'start'});
       });
       shelf.append(div('dt-saved',open,make('small','',progress(p)+' / 2 · '+(done(p.book)?'已读':'未读')+' · '+(done(p.movie)?'已看':'未看')),
         ...(entry.note?[make('p','',entry.note)]:[])));
@@ -159,15 +162,19 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
     visit(0);
     return best;
   }
-  function draw(){
+  function draw(keepOpen=true){
     message.textContent='';
     const active=Object.values(filter).filter(Boolean);
     const filtered=pool.filter(matches);
-    const focus=filtered.includes(current)?current:filtered[0];
+    // Leave an open journal in place while marking its works or rereading a saved note.
+    // Never put it back into the rotation, including after a reload or a filter change.
+    const reviewing=keepOpen&&current&&current===displayed&&!filtered.includes(current);
+    const focus=reviewing||filtered.includes(current)?current:filtered[0];
+    displayed=focus;
     spread=arrange(filtered,focus);
     const list=relations.map(t=>spread.get(t)).filter(Boolean);
-    clear.hidden=!active.length&&!pin&&list.every((p,i)=>p===pool[i]);
-    selected.textContent=[...active,pin&&'已锁定《'+name(current[pin])+'》'].filter(Boolean).join(' · ');
+    clear.hidden=!reviewing&&!active.length&&!pin&&list.every((p,i)=>p===pool[i]);
+    selected.textContent=[...active,reviewing&&'手记回顾',pin&&'已锁定《'+name(current[pin])+'》'].filter(Boolean).join(' · ');
     nav.replaceChildren();
     for(const [i,t] of relations.entries()){
       const choice=spread.get(t);
@@ -178,7 +185,8 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
     }
     drawShelf();
     if(!focus){
-      stage.replaceChildren(make('p','dt-empty',pool.length?'没有符合全部条件的搭配。':'暂时没有可核实的书影关联。'));
+      stage.replaceChildren(make('p','dt-empty',!pool.length?'暂时没有可核实的书影关联。':
+        !active.length&&!pin?'暂无双方都未完成的新搭配。':'没有符合全部条件的搭配。'));
       return;
     }
     current=focus;
@@ -192,7 +200,7 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
     const swap=control(switchLabel,'refresh-cw',()=>{
       current=candidates[(candidates.indexOf(p)+1)%candidates.length];draw();
     });
-    swap.disabled=candidates.length<2;
+    swap.disabled=!candidates.some(q=>q!==p);
     if(swap.disabled)swap.title='当前条件下没有更多已核实的搭档';
     const favorite=!!saved.get(id(p))?.favorite;
     const bookmark=control(favorite?'已收藏':'收藏整组','bookmark',()=>{
