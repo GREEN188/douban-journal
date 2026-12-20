@@ -24,6 +24,7 @@
 .duets .pair-pager small{font:15px Georgia,serif;white-space:nowrap}
 .duets .pair-story h3{font-size:23px;line-height:1.45;padding:10px 0 6px;margin:0}
 .duets .pair-story small{display:block;color:#944d33;font-size:14px;line-height:1.6}
+.duets .pair-story .dt-origin{color:#166457;font-weight:600;margin:0 0 4px}
 .duets .pair-story p{font-size:16px;line-height:1.85;margin:12px 0}
 .duets .pair-story .dt-question{border-left:3px solid #93bdd4;padding-left:10px;color:#2b6082;font-size:15px}
 .duets .dt-actions{flex-wrap:wrap;padding-top:4px}

@@ -1,6 +1,6 @@
 'use strict';
 // Shared offline reader. A pair keeps its identity across filtering and order changes.
-function createDuets(host, pool, {storage, renderWork, glyph, changed}){
+function createDuets(host, pool, {storage, renderWork, glyph, changed, hasNote=()=>false}){
   const relations=['灵魂共振','一体两面','原著与改编','跨越时空','人物镜像','美学同频','知识延伸','意外相遇'];
   const make=(name,cls,...children)=>{
     const n=document.createElement(name);
@@ -27,7 +27,8 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
   const name=r=>r.title.split(' / ')[0].split(' : ')[0];
   const done=r=>r.status==='collect';
   const progress=p=>Number(done(p.book))+Number(done(p.movie));
-  const starred=p=>[p.book,p.movie].some(r=>done(r)&&r.stars===5);
+  const anchor=p=>progress(p)===1&&[p.book,p.movie].find(r=>done(r)&&r.stars===5);
+  const reviewed=r=>!!r.hasReview||hasNote(r);
   const inside=p=>[p.book,p.movie].filter(r=>r.origin!=='outside').length;
   const themes=p=>p.theme.split(/\s*·\s*/).filter(t=>t!=='共同标签');
   const readings=p=>[p.reading,...p.book.tags.filter(t=>['漫画','长篇','短篇'].includes(t)||t==='短篇小说').map(t=>t==='短篇小说'?'短篇':t)];
@@ -75,17 +76,17 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
   toolbar.append(tune,clear);
   const selected=div('dt-selected');
   function field(key,label,options){
-    const input=make('select','',new Option(key==='status'?'全部未看未读':'不限',''));
+    const input=make('select','',new Option(key==='status'?'新作与五星延伸':'不限',''));
     input.ariaLabel='双拼'+label;
     for(const text of options)input.add(new Option(text,text));
-    input.onchange=()=>{filter[key]=input.value;displayed=null;draw()};
+    input.onchange=()=>{filter[key]=input.value;displayed=null;draw(false)};
     fields[key]=input;
     controls.append(make('label','',label,input));
   }
   field('mood','今晚的心情',['想被治愈','想独处','想动脑','想被震撼','想逃离现实','想理解自己']);
   field('relation','配对关系',relations);
   field('theme','探索主题',[...new Set(pool.flatMap(themes))]);
-  field('status','作品状态',['五星旧爱带新作','经典重温','全部状态']);
+  field('status','作品状态',['全部未看未读','五星旧爱带新作','经典重温','全部状态']);
   field('source','推荐来源',['我的清单','清单之外','混合推荐']);
   field('minutes','电影时长',['90 分钟内','120 分钟内','150 分钟内']);
   field('reading','阅读负担',['短篇','漫画','轻阅读','长篇','深度阅读']);
@@ -96,16 +97,29 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
   }
   function matches(p){
     const f=filter;
-    if(p.archived||[p.book,p.movie].some(r=>r.status==='do'))return false;
+    if(p.archived||[p.book,p.movie].some(r=>r.status==='do'||(done(r)&&r.stars>0&&r.stars<=3)))return false;
     if(pin&&p[pin].key!==current[pin].key)return false;
     if(f.relation&&f.relation!==p.relation||f.mood&&!p.moods.includes(f.mood)
        ||f.theme&&!themes(p).includes(f.theme)||f.reading&&!readings(p).includes(f.reading)
        ||f.explore&&f.explore!==p.explore)return false;
     if(f.minutes&&!(p.movie.minutes>0&&p.movie.minutes<=parseInt(f.minutes,10)))return false;
     if(f.source&&inside(p)!==({'我的清单':2,'清单之外':0,'混合推荐':1})[f.source])return false;
-    if(!f.status)return !progress(p);
+    if(!f.status)return !progress(p)||!!anchor(p);
+    if(f.status==='全部未看未读')return !progress(p);
     if(f.status==='全部状态')return true;
-    return ({'五星旧爱带新作':progress(p)===1&&starred(p),'经典重温':progress(p)===2})[f.status];
+    return f.status==='五星旧爱带新作'?!!anchor(p):progress(p)===2;
+  }
+  function mix(items){
+    const extensions=items.filter(anchor).sort((a,b)=>{
+      const x=anchor(a),y=anchor(b);
+      return Number(reviewed(y))-Number(reviewed(x))||(y.date||'').localeCompare(x.date||'');
+    });
+    const preferred=[];
+    for(const p of extensions){
+      if(preferred.every(q=>q.relation!==p.relation&&anchor(q).kind!==anchor(p).kind))preferred.push(p);
+    }
+    const opening=preferred.concat(items.filter(p=>!anchor(p)));
+    return {opening,all:opening.concat(extensions.filter(p=>!preferred.includes(p)))};
   }
   function remember(p,update){
     const key=id(p),previous=saved.get(key),value={favorite:false,note:'',...previous,...update};
@@ -135,21 +149,22 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
   // A replacement can claim another slot's book. Try the scarcest slots first,
   // keeping the active pair and the previous spread whenever possible.
   function arrange(filtered,focus){
-    if(!focus)return new Map();
-    const chosen=new Map([[focus.relation,focus]]);
-    const slots=relations.filter(t=>t!==focus.relation).map(t=>{
+    const chosen=new Map();
+    if(focus)chosen.set(focus.relation,focus);
+    const slots=relations.filter(t=>t!==focus?.relation).map(t=>{
       const options=filtered.filter(p=>p.relation===t);
       const preferred=spread.get(t);
       if(options.includes(preferred))options.unshift(...options.splice(options.indexOf(preferred),1));
       return options;
-    }).filter(a=>a.length).sort((a,b)=>a.length-b.length);
-    const used=new Set([focus.book.key,focus.movie.key]);
+    }).filter(a=>a.length).sort((a,b)=>Number(!!anchor(b[0]))-Number(!!anchor(a[0]))||a.length-b.length);
+    const used=new Set(focus?[focus.book.key,focus.movie.key]:[]);
+    const target=slots.length+chosen.size;
     let best=new Map(chosen),budget=3000;
     function visit(i){
       if(chosen.size>best.size)best=new Map(chosen);
       if(chosen.size+slots.length-i<=best.size)return;
       for(const p of slots[i]){
-        if(--budget<0||best.size===slots.length+1)return;
+        if(--budget<0||best.size===target)return;
         if(!pin&&(used.has(p.book.key)||used.has(p.movie.key)))continue;
         chosen.set(p.relation,p);
         used.add(p.book.key);used.add(p.movie.key);
@@ -165,14 +180,23 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
   function draw(keepOpen=true){
     message.textContent='';
     const active=Object.values(filter).filter(Boolean);
-    const filtered=pool.filter(matches);
+    const eligible=pool.filter(matches);
+    const mixed=!filter.status||filter.status==='五星旧爱带新作'?mix(eligible):null;
+    const filtered=mixed?.all||eligible;
     // Leave an open journal in place while marking its works or rereading a saved note.
     // Never put it back into the rotation, including after a reload or a filter change.
     const reviewing=keepOpen&&current&&current===displayed&&!filtered.includes(current);
-    const focus=reviewing||filtered.includes(current)?current:filtered[0];
-    displayed=focus;
-    spread=arrange(filtered,focus);
+    if(!keepOpen&&!pin)spread.clear();
+    const retain=reviewing||((keepOpen||pin)&&filtered.includes(current));
+    const initial=mixed&&!filter.status&&!retain&&!pin;
+    spread=arrange(initial?mixed.opening:filtered,retain?current:null);
+    if(initial&&spread.size<new Set(filtered.map(p=>p.relation)).size){
+      const fallback=arrange(filtered,null);
+      if(fallback.size>spread.size)spread=fallback;
+    }
     const list=relations.map(t=>spread.get(t)).filter(Boolean);
+    const focus=retain?current:list[0];
+    displayed=focus;
     clear.hidden=!reviewing&&!active.length&&!pin&&list.every((p,i)=>p===pool[i]);
     selected.textContent=[...active,reviewing&&'手记回顾',pin&&'已锁定《'+name(current[pin])+'》'].filter(Boolean).join(' · ');
     nav.replaceChildren();
@@ -186,7 +210,7 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
     drawShelf();
     if(!focus){
       stage.replaceChildren(make('p','dt-empty',!pool.length?'暂时没有可核实的书影关联。':
-        !active.length&&!pin?'暂无双方都未完成的新搭配。':'没有符合全部条件的搭配。'));
+        !active.length&&!pin?'暂无可推荐的新搭配。':'没有符合全部条件的搭配。'));
       return;
     }
     current=focus;
@@ -211,6 +235,12 @@ function createDuets(host, pool, {storage, renderWork, glyph, changed}){
     const copy=div('pair-copy',div('dt-kicker',make('small','',p.relation),pager),
       div('pair-story',make('h3','',p.title),make('small','',themes(p).join(' · ')),make('p','',p.note),question),
       div('dt-actions',bookmark,swap));
+    const start=anchor(p);
+    if(start){
+      const direction=start===p.book?'从五星书到新电影':'从五星电影到新书';
+      const origin=make('small','dt-origin',direction+(reviewed(start)?' · 写过评价':''));
+      copy.querySelector('.pair-story h3').after(origin);
+    }
     const art=div('pair-art');
     for(const k of ['book','movie']){
       const r=p[k],label=k==='book'?'图书':'电影';

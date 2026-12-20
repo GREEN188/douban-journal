@@ -138,7 +138,7 @@ def login(page):
 
 
 # Extract selected collection fields in the page. Never serialize HTML, comments or forms.
-READ_LIST = r"""(coversOnly = false) => {
+READ_LIST = r"""({coversOnly = false, reviewFlags = false} = {}) => {
     const text = el => el?.textContent.trim().replace(/\s+/g, ' ') || '';
     const main = document.querySelector('#content') || document;
     const area = main.querySelector('.article') || main;
@@ -160,6 +160,7 @@ READ_LIST = r"""(coversOnly = false) => {
             const url = a ? a.origin + a.pathname : '';
             if (coversOnly) return {url};
             const rating = row.querySelector('[class*="rating"][class*="-t"]');
+            const stars = rating?.className.match(/\brating([1-5])-t\b/)?.[1] || '';
             const tags = text(row.querySelector('.tags')).replace(/^标签\s*[：:]\s*/, '');
             const credit = text(row.querySelector('.pub')).split(/\s*\/\s*/);
             const director = text(row.querySelector('.director'));
@@ -170,7 +171,8 @@ READ_LIST = r"""(coversOnly = false) => {
                 minutes: length.match(/^(\d{1,4})\s*分钟$/)?.[1] || '',
                 genres: text(row.querySelector('.genre, [property="v:genre"]')).split(/[\s/、,，]+/).filter(Boolean),
                 date: text(row.querySelector('.date')).match(/\d{4}-\d{2}-\d{2}/)?.[0] || '',
-                rating: rating?.className.match(/\brating([1-5])-t\b/)?.[1] || '',
+                rating: stars,
+                hasReview: reviewFlags && stars === '5' && !!text(row.querySelector('.comment, .short-note')),
                 tags: tags.split(/[\s,，;；]+/).filter(Boolean)
             };
         })
@@ -228,7 +230,7 @@ def read_covers(page, responses, items):
         item["thumbnail"] = "data:image/" + mime + ";base64," + base64.b64encode(content).decode()
 
 
-def visit_list(page, base, start, owner, *, wish, covers_only=False):
+def visit_list(page, base, start, owner, *, wish, covers_only=False, review_flags=False):
     responses = {}
 
     def remember(response):
@@ -241,7 +243,7 @@ def visit_list(page, base, start, owner, *, wish, covers_only=False):
         visit(page, base.geturl() + f"?start={start}&sort=time&rating=all&filter=all&mode=grid")
         if not same_page(page.url, base, start):
             raise Stopped("页面已跳转，可能需要重新登录或验证，已停止。")
-        data = page.evaluate(READ_LIST, covers_only)
+        data = page.evaluate(READ_LIST, dict(coversOnly=covers_only, reviewFlags=review_flags and not wish))
         if data["blocked"] or not data["signed"] or (data["mine"] and profile(data["mine"]) != owner):
             raise Stopped("遇到验证、会话失效或账号变化，已停止。")
         if wish:
@@ -259,7 +261,7 @@ def same_page(url, base, start):
             and parse_qs(parts.query).get("start", ["0"]) == [str(start)])
 
 
-def read_list(page, owner, kind, status, seen, previous=None):
+def read_list(page, owner, kind, status, seen, previous=None, *, review_flags=False):
     base = urlsplit(f"https://{kind}.douban.com/" + f"people/{owner}/{status}/")
     rows = []
     total = None
@@ -269,7 +271,7 @@ def read_list(page, owner, kind, status, seen, previous=None):
         time.sleep(2)
         start = len(rows)
         # Use known endpoints only; never navigate to arbitrary links in a collection.
-        data = visit_list(page, base, start, owner, wish=status == "wish")
+        data = visit_list(page, base, start, owner, wish=status == "wish", review_flags=review_flags)
         items = data["items"]
         numbers = data["range"].replace(",", "").replace("，", "")
         span = re.search(r"(\d+)\s*[-–]\s*(\d+)\s*/\s*(\d+)", numbers)
@@ -336,7 +338,7 @@ def merge_recent(pages, old):
     return result
 
 
-def collect(page, kinds, full=False):
+def collect(page, kinds, full=False, *, review_flags=False):
     owner = login(page)
     path = index_path(owner)
     editorial = {}
@@ -349,7 +351,7 @@ def collect(page, kinds, full=False):
         for status, label in SECTIONS[kind].items():
             mode = "更新最新页" if kind in previous else "完整读取"
             print(f"正在{mode}「{label}」…", flush=True)
-            pages[status] = read_list(page, owner, kind, status, seen, old[status])
+            pages[status] = read_list(page, owner, kind, status, seen, old[status], review_flags=review_flags)
             if pages[status][1] is None and kind not in uncertain:
                 uncertain.append(kind)
         merged = merge_recent(pages, old)
@@ -379,16 +381,24 @@ def collect(page, kinds, full=False):
         raise Stopped("没有找到所选范围的书影记录，未生成报告。")
     if uncertain:
         print("部分清单没有显示总数，报告已标注覆盖未核实。")
+    if not review_flags:
+        for row in records:
+            row.pop("hasReview", None)
+
     def snapshot(rows):
-        return {(r["key"], r["status"], r["date"], r["stars"], tuple(r["tags"])) for r in rows}
+        return {(r["key"], r["status"], r["date"], r["stars"], tuple(r["tags"]), r.get("hasReview")) for r in rows}
 
     if "shown" in editorial and snapshot(records) != snapshot(r for group in previous.values() for r in group):
         editorial["lastSpread"] = editorial["shown"]
         editorial["edition"] += 1
+        if editorial.get("curated"):
+            old_stars = {r["key"] for group in previous.values() for r in group if r["stars"] == 5}
+            new_stars = {r["key"] for r in records if r["stars"] == 5} - old_stars
+            build.extend_curated(records, editorial["curated"], new_stars)
     return records, kinds, uncertain, path, editorial
 
 
-def from_browser(kinds, full=False):
+def from_browser(kinds, full=False, *, review_flags=False):
     try:
         from playwright.sync_api import sync_playwright, Error, TimeoutError
     except ImportError:
@@ -404,7 +414,7 @@ def from_browser(kinds, full=False):
             raise Stopped("无法打开浏览器，请检查本机的 Chrome、Edge 或 Playwright Chromium。")
         try:
             context = browser.new_context(accept_downloads=False)
-            return collect(context.new_page(), kinds, full)
+            return collect(context.new_page(), kinds, full, review_flags=review_flags)
         except TimeoutError:
             raise Stopped("等待登录或页面加载超时，未生成报告。")
         except Error:
@@ -419,10 +429,11 @@ def main():
     parser.add_argument("--full", action="store_true", help="完整核对所选清单，包括旧记录的改分和删除")
     parser.add_argument("--candidates", type=Path, help="本机清单外候选文件")
     parser.add_argument("--pairs", type=Path, help="本机核对过的书影策划文件")
+    parser.add_argument("--review-flags", action="store_true", help="仅识别五星条目是否写过短评，不导出正文")
     args = parser.parse_args()
     os.umask(0o077)
     kinds = [args.only] if args.only else list(SECTIONS)
-    rows, kinds, uncertain, path, editorial = from_browser(kinds, args.full)
+    rows, kinds, uncertain, path, editorial = from_browser(kinds, args.full, review_flags=args.review_flags)
     if args.candidates:
         rows = [r for r in rows if r["status"] != "outside"]
         build.add_candidates(rows, kinds, args.candidates)

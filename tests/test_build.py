@@ -52,7 +52,8 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(film["tags"], ["推理"])
         self.assertEqual(other["tags"], [])
         self.assertEqual(build.separate_topics(book), book)
-        self.assertEqual(build.double_features([book, film])[0]["theme"], "共同标签 · 推理")
+        self.assertEqual(build.pair_pool([book, film])[0]["theme"], "共同标签 · 推理")
+        self.assertEqual(build.double_features([book, film]), [])
         page = build.annual([book], ["book"], [], False)
         report = json.JSONDecoder().raw_decode(page.split("const report=", 1)[1])[0]
         self.assertEqual(report["years"], [2025])
@@ -117,6 +118,42 @@ class JournalTests(unittest.TestCase):
         conflict = dict(curated[1], book=first["book"])
         self.assertEqual(len(build.lineup([first, conflict, curated[9]])), 2)
 
+    def test_opening_blends_both_directions_and_keeps_new_works(self):
+        rows = build.demo()
+        pool = build.demo_pairs(rows)
+        for i, (kind, rating, date, reviewed) in enumerate([
+                ("book", 5, "2025-12-01", False), ("book", 5, "2025-11-01", True),
+                ("book", 5, "2025-10-01", True), ("movie", 5, "2025-12-01", False),
+                ("movie", 3, "2025-12-02", True), ("movie", 4, "2025-12-03", False)]):
+            r = build.normalize(dict(title="渡口"+chr(65+i), status="collect", rating=rating, date=date,
+                                     hasReview=reviewed, comment="PrivateText"), kind)
+            self.assertNotIn("PrivateText", json.dumps(r))
+            self.assertEqual(bool(r.get("hasReview")), reviewed and rating == 5)
+            rows.append(r)
+            pool.append(dict(pool[i], **{kind:r["key"]}))
+        expected = pool[:8]
+        expected[1], expected[3] = pool[11], pool[13]
+        self.assertEqual(build.opening_pairs(rows, pool, {}, []), expected)
+        rows[-5]["stars"] = 3
+        self.assertEqual(build.opening_pairs(rows, pool, {}, [])[2], pool[12])
+
+    def test_many_wishes_do_not_hide_new_favorites(self):
+        rows = [build.normalize(dict(title=kind+chr(65+i), status="wish", tags=["海风"]), kind)
+                for kind in ("book", "movie") for i in range(12)]
+        favorites = [build.normalize(dict(title=kind+"风", status="collect", tags=["海风"],
+                                          rating=5, date="2026-01-01"), kind) for kind in ("book","movie")]
+        rows.extend(favorites)
+        pool = build.pair_pool(rows)
+        for r in favorites:
+            self.assertTrue(any(p[r["kind"]] == r["key"] for p in pool))
+        curated = build.pair_pool(rows[:-2])[:1]
+        build.extend_curated(rows, curated, {r["key"] for r in favorites})
+        self.assertTrue(all(any(p[r["kind"]] == r["key"] for p in curated) for r in favorites))
+        self.assertTrue(all(p["theme"] == "共同标签 · 海风" for p in curated))
+        count = len(curated)
+        build.extend_curated(rows, curated, {r["key"] for r in favorites})
+        self.assertEqual(len(curated), count)
+
     def test_relations_from_verified_metadata(self):
         for index, fields in enumerate([dict(tags="推理"), dict(contrast="议题"), dict(adaptation="原作"),
                                         dict(themes="记忆"), dict(character="邮差"), dict(moods="温暖"),
@@ -131,13 +168,14 @@ class JournalTests(unittest.TestCase):
 
     def test_pair_evidence_and_supplements(self):
         def pair(b, f):
-            return build.double_features([build.normalize(dict(title=k, status="collect") | r, k)
+            return build.pair_pool([build.normalize(dict(title=k, status="collect") | r, k)
                                           for k, r in [("book", b), ("movie", f)]])
 
         for signal, expected in [({"adaptation":"码头"}, "原著与改编"), ({"moods":["晴朗"]}, "相似气质"),
                                  ({"themes":["远行"]}, "共同标签 · 远行")]:
             self.assertEqual(pair(signal, signal)[0]["theme"], expected)
             self.assertEqual(pair(signal, dict(signal, rating=1)), [])
+            self.assertEqual(pair(signal, dict(signal, rating=3)), [])
         self.assertFalse(pair({"tags":["经典"]}, {"tags":["经典"]}))
         self.assertFalse(pair({"contrast":"去留"}, {"contrast":"去留"}))
         sides = [dict(contrast="去留", viewpoint=v) for v in ("留下", "离开")]

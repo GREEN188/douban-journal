@@ -109,7 +109,7 @@ class AutoTests(unittest.TestCase):
             start.remember_report(path, folder, kinds)
 
             def refresh():
-                def page(_page, _owner, kind, status, *_args):
+                def page(_page, _owner, kind, status, *_args, **_options):
                     items = [r.copy() for r in rows if r["kind"] == kind and r["status"] == status]
                     return items, len(items), False
 
@@ -222,6 +222,69 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_five_star_anchors_are_not_recommended_again(self):
+        from playwright.sync_api import sync_playwright
+
+        rows = start.build.demo()
+        pairs = start.build.demo_pairs(rows)
+        for i, (kind, rating) in enumerate([("book", 5), ("movie", 5), ("movie", 3)]):
+            r = start.build.normalize(dict(title="归途"+chr(65+i), status="collect", rating=rating,
+                                           date="2025-10-01", hasReview=True), kind)
+            rows.append(r)
+            pairs.append(dict(pairs[i+1], **{kind:r["key"]}))
+        newer = start.build.normalize(dict(title="新岸", status="collect", rating=5, date="2026-01-01"), "book")
+        rows.append(newer)
+        pairs.append(dict(pairs[1], book=newer["key"]))
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(4000)
+            path = Path(tmp)/"private.html"
+            path.write_text(start.build.personal(rows, list(start.build.KINDS), [], False, pairs=pairs), encoding="utf-8")
+            view.goto(path.as_uri())
+            stage = view.locator(".dt-stage")
+            tabs = view.locator(".dt-nav button")
+            for i, direction in [(1,"从五星书到新电影"), (2,"从五星电影到新书")]:
+                tabs.nth(i).click()
+                self.assertIn(direction, stage.inner_text())
+                self.assertIn("写过评价", stage.inner_text())
+                self.assertEqual(stage.locator(".mark").count(), 1)
+            view.get_by_text("双拼筛选").click()
+            status = view.get_by_label("双拼作品状态")
+            status.select_option("全部未看未读")
+            self.assertEqual(stage.locator(".mark").count(), 2)
+            status.select_option("五星旧爱带新作")
+            self.assertEqual(view.locator(".dt-nav button:enabled").count(), 2)
+            tabs.nth(1).click()
+            self.assertIn("归途A", stage.inner_text())
+            stage.get_by_text("换个搭配").click()
+            self.assertIn("新岸", stage.inner_text())
+            stage.locator(".book").get_by_text("编辑评价").click()
+            stage.get_by_label("随笔", exact=True).fill("只在本地")
+            stage.get_by_text("保存", exact=True).click()
+            view.reload()
+            tabs.nth(1).click()
+            self.assertIn("新岸", stage.inner_text())
+            self.assertNotIn("只在本地", stage.inner_text())
+            view.get_by_text("双拼筛选").click()
+            status.select_option("五星旧爱带新作")
+            tabs.nth(2).click()
+            stage.locator(".movie").get_by_text("编辑评价").click()
+            stage.get_by_label("我的评分").select_option("3")
+            stage.get_by_text("保存", exact=True).click()
+            view.reload()
+            view.get_by_text("双拼筛选").click()
+            status.select_option("五星旧爱带新作")
+            self.assertEqual(view.locator(".dt-nav button:enabled").count(), 1)
+            status.select_option("全部状态")
+            for i in (2,3):
+                tabs.nth(i).click()
+                self.assertNotIn("归途", stage.inner_text())
+                self.assertTrue(stage.get_by_text("换个搭配").is_disabled())
+            browser.close()
+
     def test_new_ratings_override_old_order_and_finished_alternatives(self):
         from playwright.sync_api import sync_playwright
 
@@ -579,11 +642,17 @@ class BrowserTests(unittest.TestCase):
             base = urlsplit(BOOK+f"people/{OWNER}/wish/")
             result = start.visit_list(page, base, 0, OWNER, wish=True, covers_only=True)
             self.assertEqual(set(result["items"][0]), {"url", "thumbnail"})
+            history = urlsplit(BOOK+f"people/{OWNER}/collect/")
+            plain = start.visit_list(page, history, 0, OWNER, wish=False)
+            flagged = start.visit_list(page, history, 0, OWNER, wish=False, review_flags=True)
+            self.assertFalse(plain["items"][0]["hasReview"])
+            self.assertTrue(flagged["items"][0]["hasReview"])
+            self.assertNotIn("PrivateReview", json.dumps(flagged))
             output = Path(tmp)/".douban-journal"/dt.datetime(2025, 1, 1).strftime("%Y%m%d-%H%M%S")
             log = io.StringIO()
             with patch.object(sys, "argv", ["start.py"]), patch("start.time.sleep"), \
                     patch.object(Path, "home", return_value=Path(tmp)), \
-                    patch.object(start, "from_browser", side_effect=lambda kinds, full: start.collect(page, kinds, full)), \
+                    patch.object(start, "from_browser", side_effect=lambda *a, **kw: start.collect(page, *a, **kw)), \
                     patch.object(start.build, "output_folder", return_value=output), \
                     patch.object(start.webbrowser, "open") as op, redirect_stdout(log):
                 output.mkdir(parents=True)
@@ -591,8 +660,10 @@ class BrowserTests(unittest.TestCase):
                 op.assert_called_once_with((output/"private.html").as_uri())
                 self.assertEqual(len(start.previous_rows(start.index_path(OWNER), ["book"])["book"]), 3)
                 visits.clear()
-                refreshed = start.collect(page, ["book", "movie"])
+                refreshed = start.collect(page, ["book", "movie"], review_flags=True)
                 self.assertEqual(len(refreshed[0]), 4)
+                self.assertEqual(sum(r.get("hasReview", False) for r in refreshed[0]), 2)
+                self.assertNotIn("PrivateReview", json.dumps(refreshed[0]))
                 self.assertEqual(visits, [(True,False,False), (True,True,False),
                                          (False,False,False), (False,True,False)])
                 visits.clear()
@@ -606,6 +677,7 @@ class BrowserTests(unittest.TestCase):
             self.assertNotIn("data:image/jpeg", (output/"annual.html").read_text(encoding="utf-8"))
             self.assertEqual(report.count('"status":"collect"'), 3)
             self.assertEqual(report.count('"status":"wish"'), 1)
+            self.assertFalse(any("hasReview" in r for r in rows))
             self.assertIn('"tags":["航海","漫画"]', report)
             self.assertIn('"stars":5', report)
             self.assertNotIn("晴屿笔记", log.getvalue())

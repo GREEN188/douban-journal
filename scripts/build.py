@@ -119,6 +119,8 @@ def normalize(row, kind, candidate=False):
                 stars=stars if status == "collect" else 0)
     if subject:
         item["subject"] = subject
+    if item["stars"] == 5 and (row.get("hasReview") is True or field(row, "hasReview").lower() in ("true", "1")):
+        item["hasReview"] = True
     for key in ("work", "series", "adaptation", "reason"):
         if field(row, key):
             item[key] = field(row, key)[:300]
@@ -367,7 +369,18 @@ def demo_pairs(rows):
             for i, b, f, title, theme, mood, reading, note, question in stories]
 
 
-def pair_pool(rows, curated=()):
+def duet_type(book, film):
+    """Return the anchor medium, 'new', or None for history-only pairs."""
+    fresh = ("wish", "outside")
+    if book["status"] in fresh and film["status"] in fresh:
+        return "new"
+    for anchor, other in ((book, film), (film, book)):
+        if anchor["status"] == "collect" and anchor["stars"] == 5 and other["status"] in fresh:
+            return anchor["kind"]
+    return None
+
+
+def pair_pool(rows, curated=(), *, anchors=None):
     """Build an evidence-backed shortlist. Never pair by date or title alone."""
     def signals(row):
         for key in ("adaptation", "contrast", "character", "knowledge", "motif"):
@@ -379,8 +392,9 @@ def pair_pool(rows, curated=()):
                     yield key, tag
 
     others = representatives(rows)
+    # Previously curated pairs can still own a saved note after a rating changes.
     eligible = {r["key"]: r for r in rows if r["kind"] in ("book", "movie") and r["key"] not in others
-                and r["status"] != "do" and r["stars"] not in (1, 2)}
+                and r["status"] != "do" and (curated or r["stars"] not in (1, 2, 3))}
     pairs, included = [], set()
     for item in curated:
         if not isinstance(item, dict) or item.get("relation") not in RELATIONS:
@@ -398,7 +412,7 @@ def pair_pool(rows, curated=()):
     if curated:
         return pairs
     # Keep a few representatives per signal and status; don't compare every book with every film.
-    ordered = sorted(eligible.values(), key=lambda r: (r["stars"], r["date"]), reverse=True)
+    ordered = sorted(eligible.values(), key=lambda r: (r["stars"], bool(r.get("hasReview")), r["date"]), reverse=True)
     films = {}
     for film in ordered:
         if film["kind"] == "movie":
@@ -414,6 +428,9 @@ def pair_pool(rows, curated=()):
             key, topic = signal
             for group in films.get(signal, {}).values():
                 for film in group:
+                    if anchors is not None:
+                        if (book["key"] in anchors) == (film["key"] in anchors):
+                            continue
                     if key == "contrast" and book["viewpoint"] == film["viewpoint"]:
                         continue
                     if "outside" in (film["status"],book["status"]) and key == "tags":
@@ -422,22 +439,19 @@ def pair_pool(rows, curated=()):
                     score += book["stars"] + film["stars"] + 8 * ((book["status"] == "wish") != (film["status"] == "wish"))
                     candidates.append((score, key, topic, book, film))
     counts = Counter()
-    # Reserve the bounded shortlist for new work before considering retrospectives.
-    def priority(candidate):
-        score, _, _, b, f = candidate
-        return (b["status"] != "collect" and f["status"] != "collect", score)
-
-    for _, key, topic, b, f in sorted(candidates, key=priority, reverse=True):
+    # Separate quotas keep a large wish list from crowding out either direction.
+    for _, key, topic, b, f in sorted(candidates, key=lambda c: c[0], reverse=True):
         ids = b["key"], f["key"]
         if ids in included:
             continue
         relation = {"adaptation":2, "contrast":1, "character":4, "moods":5, "knowledge":6, "motif":7}.get(key, 0)
         if key in ("tags","themes") and b.get("era") and f.get("era") and b["era"] != f["era"]:
             relation = 3
-        if counts[relation] >= 48 or counts[relation,topic] >= 8:
+        bucket = relation, duet_type(b, f)
+        if counts[bucket] >= 48 or counts[bucket,topic] >= 8:
             continue
-        counts[relation] += 1
-        counts[relation,topic] += 1
+        counts[bucket] += 1
+        counts[bucket,topic] += 1
         included.add(ids)
         theme = "共同标签 · " + topic
         title = "同一主题，两种视角"
@@ -475,11 +489,34 @@ def pair_pool(rows, curated=()):
     return pairs
 
 
-def lineup(pool):
+def extend_curated(rows, curated, new_stars):
+    """Supplement a verified, reused list only where a new favorite has no new partner."""
+    by_key = {r["key"]: r for r in rows}
+    missing = set(new_stars)
+    for p in curated:
+        if p["book"] in by_key and p["movie"] in by_key:
+            kind = duet_type(by_key[p["book"]], by_key[p["movie"]])
+            if kind in ("book", "movie"):
+                missing.discard(p[kind])
+    if not missing:
+        return
+    # Apply series exclusions before limiting the search to these anchors.
+    others = representatives(rows)
+    candidates = [r for r in rows if r["key"] not in others and
+                  (r["key"] in missing or r["status"] in ("wish", "outside"))]
+    added = Counter()
+    for p in pair_pool(candidates, anchors=missing):
+        for key in (p["book"], p["movie"]):
+            if key in missing and added[key] < 3:
+                curated.append(p)
+                added[key] += 1
+
+
+def lineup(pool, preferred=()):
     groups = {kind: [] for kind in RELATIONS}
     for pair in pool:
         groups[pair["relation"]].append(pair)
-    slots = sorted(filter(bool, groups.values()), key=len)
+    slots = sorted(filter(bool, groups.values()), key=lambda options: (options[0] not in preferred, len(options)))
     best, budget = {}, 3000
 
     # With very sparse catalogues the same book can be the only option for two slots.
@@ -502,8 +539,40 @@ def lineup(pool):
     return [best[k] for k in RELATIONS if k in best]
 
 
+def opening_pairs(rows, pool, weights, recent):
+    by_key = {r["key"]: r for r in rows}
+    fresh, extensions = [], []
+    for p in pool:
+        kind = duet_type(by_key[p["book"]], by_key[p["movie"]])
+        if kind == "new":
+            fresh.append(p)
+        elif kind:
+            extensions.append((by_key[p[kind]], p))
+
+    def priority(p):
+        keys = [p["book"], p["movie"]]
+        return sum(weights.get(k, 0) for k in keys) - (4 if keys in recent else 0)
+
+    fresh.sort(key=priority, reverse=True)
+    extensions.sort(key=lambda item: (bool(item[0].get("hasReview")), item[0]["date"], priority(item[1])),
+                    reverse=True)
+    preferred, directions = [], set()
+    for anchor, p in extensions:
+        if anchor["kind"] not in directions and all(q["relation"] != p["relation"] for q in preferred):
+            preferred.append(p)
+            directions.add(anchor["kind"])
+    # Prefer one of each direction, but let the solver backtrack for a full, distinct spread.
+    opening = lineup(preferred + fresh, preferred)
+    candidates = preferred + fresh + [p for _, p in extensions if p not in preferred]
+    if len(opening) < len({p["relation"] for p in candidates}):
+        fallback = lineup(candidates, preferred)
+        if len(fallback) > len(opening):
+            return fallback
+    return opening
+
+
 def double_features(rows, curated=()):
-    return lineup(pair_pool(rows, curated))
+    return opening_pairs(rows, pair_pool(rows, curated), recent_weights(rows), [])
 
 
 def recent_weights(rows, edition=0):
@@ -540,17 +609,11 @@ def recent_weights(rows, edition=0):
 def personal(rows, kinds, uncertain, is_demo, *, pairs=None, previous=None):
     icons = json.loads((ASSETS / "icons.json").read_text(encoding="utf-8"))
     pool = pair_pool(rows, pairs or ())
-    available = {r["key"] for r in rows if r["status"] in ("wish", "outside")}
     edition = (previous or {}).get("edition", 0)
     weights = recent_weights(rows, edition)
     recent = (previous or {}).get("lastSpread", [])
 
-    def priority(p):
-        keys = [p["book"], p["movie"]]
-        return sum(weights.get(k, 0) for k in keys) - (4 if keys in recent else 0)
-
-    fresh = [p for p in pool if p["book"] in available and p["movie"] in available]
-    selected = lineup(sorted(fresh, key=priority, reverse=True)) if not is_demo else lineup(fresh)
+    selected = opening_pairs(rows, pool, {} if is_demo else weights, recent)
     payload = dict(rows=rows, kinds=kinds, labels=KINDS, partial=uncertain, demo=is_demo,
                    related=representatives(rows), curated=bool(pairs), lastSpread=recent,
                    edition=edition,

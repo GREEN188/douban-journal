@@ -538,6 +538,7 @@ const duet=createDuets(pairHost,[...data.pairs,...data.alternatives].map(p=>({
   ...p,book:pairRows.get(p.book),movie:pairRows.get(p.movie)
 })),{
   storage:storageID,glyph:icon,changed:()=>drawLog(),
+  hasNote:r=>!!(stored.get(r.key)?.note.trim()||reflections.get(r.key)?.trim()),
   renderWork:r=>({cover:coverFor(r),title:workTitle({...r,title:r.title.split(' / ')[0].split(' : ')[0]}),
     actions:[...(r.status==='collect'?[reflection(r)]:[]),editor(r)]})
 });
