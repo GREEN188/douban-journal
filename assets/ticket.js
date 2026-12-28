@@ -98,7 +98,9 @@ function drawTicket(canvas, {year, counts, months, names, tags, stars, demo, par
 // The two prints reflow independently for square and portrait. No catalog access here.
 const printColors=[
   {label:'蓝瓷深绿',finish:'porcelain',pen:'#b94830',ground:'#a3d7e6',accent:'#315122',ink:'#203e2c',marker:'#316789',paper:'#fffdf3',tint:'#f3e3bd'},
-  {label:'彩铅浅格',finish:'pencil',pen:'#bd4e4c',ground:'#bcd95a',accent:'#3977a6',ink:'#264d62',marker:'#5c7225',paper:'#fffef8',tint:'#9ed5f4'},
+  {label:'彩铅浅格',finish:'pencil',pen:'#bd4e4c',ground:'#afd12b',accent:'#27618f',ink:'#193e57',marker:'#49621e',paper:'#fffef8',tint:'#64b8e7'},
+  {label:'彩铅海湾',finish:'pencil',pen:'#186f75',ground:'#62cfb1',accent:'#184789',ink:'#102e55',marker:'#126359',paper:'#fbfffd',tint:'#6f9fe0'},
+  {label:'彩铅杏橙',finish:'pencil',pen:'#bf5027',ground:'#88bd98',accent:'#954313',ink:'#382d25',marker:'#2d6149',paper:'#fffdf4',tint:'#ffaa58'},
   {label:'手绘蓝绿',pen:'#c94435',ground:'#dbeab9',accent:'#2841ad',ink:'#1c307b',marker:'#597530',paper:'#fffef7',tint:'#abd8f1'},
   {label:'水绿蓝',ground:'#a2ebd9',accent:'#1d52ad',ink:'#122e55',marker:'#087b74',paper:'#f8fffc',tint:'#bad8fc'},
   {label:'海盐蓝',ground:'#bad8fc',accent:'#126b72',ink:'#112e4b',marker:'#214cb2',paper:'#f8fcff',tint:'#8aebd0'},
@@ -166,8 +168,8 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     ctx.putImageData(pixel,0,0);
     return c.createPattern(tile,'repeat');
   }
-  const blue=pencil?pigment('#64b8e7'):ground;
-  const lime=pencil?pigment('#a9cc16'):tint;
+  const blue=pencil?pigment(tint):ground;
+  const lime=pencil?pigment(ground):tint;
   function paper(x,y,w,d,color){
     c.save();c.shadowColor='#241c2036';c.shadowOffsetX=2;c.shadowOffsetY=6;c.shadowBlur=12;
     rect(x,y,w,d,color);c.restore();
@@ -235,14 +237,24 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
       const width=r.image.naturalWidth*scale,height=r.image.naturalHeight*scale;
       c.drawImage(r.image,x+(w-width)/2,y+(d-height)/2,width,height);
     }else{
-      rect(x,y,w,d,[ground,tint,white][i%3]);
-      type(heading?r.label:'Nº '+pad(i+1),x+w/2,y+d*.18,d*.084,mono,600,ink,w-12,'center');
+      // An illustrated bookplate rather than a cropped or unverified edition.
       const chars=Array.from(r.title);
-      const lines=heading?Math.min(3,Math.ceil(chars.length/5)):1;
+      const seed=chars.reduce((sum,ch)=>sum+ch.codePointAt(0),0);
+      const shade=seed%2?accent:marker;
+      rect(x,y,w,d,white);
+      place(x,y,0,()=>{
+        c.scale(w/100,d/100);
+        if(seed%2){c.translate(100,0);c.scale(-1,1)}
+        path('M0 66 Q36 43 64 58 T100 51 V100 H0 Z',ink,0,pencil?blue:ground);
+        path('M0 78 Q45 81 68 65 L100 56 V100 H0 Z',ink,0,pencil?lime:tint);
+        path('M0 67 Q17 67 47 79 T100 79 V100 H0 Z',ink,0,shade);
+        for(let j=0;j<4;j++)path('M0 '+(71+j*3)+' q20 0 47 12 T100 '+(83+j*3),'#ffffff90',.6);
+      });
+      const lines=Math.min(3,Math.ceil(chars.length/5));
       const step=Math.ceil(chars.length/lines);
       for(let j=0;j<lines;j++)type(chars.slice(j*step,(j+1)*step).join(''),x+w/2,
-        y+d*(.49+(j-(lines-1)/2)*.15),Math.min(46,d*(lines>1?.13:.19)),serif,800,ink,w-18,'center');
-      type('字 卡',x+w/2,y+d*.86,Math.min(22,d*.11),sans,500,ink,w-12,'center');
+        y+d*(.29+(j-(lines-1)/2)*.13),Math.min(46,d*(lines>1?.11:.15)),serif,800,ink,w-18,'center');
+      type('设计封面',x+w/2,y+d*.92,Math.min(22,d*.073),sans,600,white,w-12,'center');
     }
   }
   function grain(){
@@ -315,7 +327,7 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
       checks(902,sq?36:54,4,4,29,.04,lime,blue);
     }
     place(pencil?202:65,sq?99:119,-.045,()=>{
-      if(pencil)type(year,0,0,117,brush,500,pigment('#135995'),211);
+      if(pencil)type(year,0,0,117,brush,500,pigment(accent),211);
       else{
         type(year,4,5,140,brush,500,tint,270);
         type(year,0,0,140,brush,500,accent,270);
@@ -365,9 +377,10 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
         printArt(r,-w/2,top,w,d,r.rank-1);
         const label=r.prize||'No. '+pad(r.rank);
         const strip=r.prize?width*.91:128;
-        if(collage)tape(0,top-15,-.02,strip,pencil?(i%2?lime:blue):ground);
-        else rect(-strip/2,top-36,strip,38,ground);
-        type(label,0,top-18,32,r.prize?font:mono,700,ink,strip-14,'center');
+        if(collage||pencil)tape(0,top-28,-.02,strip,pencil?(i%2?lime:blue):ground);
+        else rect(-strip/2,top-47,strip,38,ground);
+        const labelSize=r.prize?Math.min(32,Math.floor((strip-14)/Array.from(label).length)):32;
+        type(label,0,top-28,labelSize,r.prize?font:mono,700,ink,strip-14,'center');
         type(r.title,0,d/2+33,Math.min(42,width*.108),font,700,ink,width-12,'center');
       });
     });
@@ -432,17 +445,19 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
   }
   function press(){
     rect(0,0,1080,h,white);
-    const line=sq?221:276;
-    rect(0,0,1080,line,accent);
-    type(year,43,line*.5,line*.95,serif,700,pen?white:ground,565);
-    type(heading||'年度'+subject,1017,line*.39,74,serif,800,white,392,'right');
-    type('THE ANNUAL ISSUE',1015,line*.74,29,mono,600,ground,375,'right');
-    const band=sq?92:109;
+    const line=sq?160:190;
+    if(pencil){
+      path('M0 0 H1080 V'+line+' Q570 '+(line-10)+' 0 '+line+' Z',ink,0,blue);
+      path('M54 '+(line-20)+' q170 -13 322 -3 m-176 6 q90 -4 140 -1',accent,4);
+    }else rect(0,0,1080,line,accent);
+    type(year,52,line*.48,line*.8,serif,700,pencil?ink:pen?white:ground,375);
+    type(heading||'年度'+subject,1017,line*.37,54,serif,800,pencil?ink:white,403,'right');
+    type('THE ANNUAL ISSUE',1015,line*.73,23,mono,600,pencil?ink:pen?white:ground,375,'right');
+    const band=sq?68:80;
     rect(52,line,976,band,pen?white:ground);
-    if(pen&&counts.length<3&&!heading)checks(302,line+band*.32,4,2,band*.18,0,pencil||ceramic?blue:marker,pencil||ceramic?lime:null);
     rect(52,line+band,976,3,ink);
-    type(heading?'个人评选':names.length?cap:'年终特刊',70,line+band/2,41,serif,800,pen?marker:ink,215);
-    type(names.length?barText:'全年合计  '+total+' 项',1004,line+band/2,41,sans,600,ink,695,'right');
+    type(heading?'个人评选':names.length?cap:'年终特刊',70,line+band/2,34,serif,800,pen?marker:ink,215);
+    type(names.length?barText:'全年合计  '+total+' 项',1004,line+band/2,34,sans,600,ink,695,'right');
     const base=h-(additional?157:95),end=base-(months?(sq?146:214):12);
     const top=line+band+18;
     if(heading)albumArt(top,end);
@@ -458,16 +473,17 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
           for(let j=0;j<Math.floor(slotH/28);j++)rect(sx,y+15+j*28,11,14,white);
         }
         printArt(r,x+30,y+5,width-60,slotH,i);
-        type(pad(i+1),x+8,y+section-35,26,mono,700,accent,41);
+        if(pencil)rect(x+4,y+section-52,44,34,i%2?blue:lime);
+        type(pad(i+1),x+8,y+section-35,26,mono,700,pencil?ink:accent,41);
         type(r.title,x+60,y+section-36,32,serif,700,ink,width-65);
       });
     }else figures(top,end-top-35);
     if(months)chart(end+37,base-48,accent,ink);
     rect(52,base,976,3,ink);
     if(additional)type(additional,54,base+42,33,serif,600,ink,970);
-    rect(0,h-77,1080,77,pen?marker:accent);
-    type(folio?'PAGE  '+folio:'VOL. '+year+'   /   01 – 12',53,h-38,26,mono,600,pen?white:ground,437);
-    type(mark||'A YEAR IN STORIES',1020,h-38,26,mono,600,white,480,'right');
+    rect(0,h-77,1080,77,pencil?lime:pen?marker:accent);
+    type(folio?'PAGE  '+folio:'VOL. '+year+'   /   01 – 12',53,h-38,26,mono,600,pencil?ink:pen?white:ground,437);
+    type(mark||'A YEAR IN STORIES',1020,h-38,26,mono,600,pencil?ink:white,480,'right');
   }
   if(collage)journal();else press();
   grain();

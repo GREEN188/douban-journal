@@ -656,7 +656,7 @@ def annual(rows, kinds, uncertain, is_demo, year=None):
                    unknown=len(completed)-len(items), partial=uncertain, demo=is_demo,
                    icons={k:base64.b64encode(icons[k].encode()).decode() for k in
                           ("printer","download","book-open","film","music-2","chevron-down",
-                           "chevron-left","chevron-right","star","refresh-cw")})
+                           "chevron-left","chevron-right","star","refresh-cw","upload","check")})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     js = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("ticket.js","annual.js"))
     return document("书影音年度报告 · 私人版",

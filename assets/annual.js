@@ -172,6 +172,7 @@ function pngBundle(files){
 }
 // Keep unfinished lists in this open report only, separate from other years and accounts.
 const ballots=new Map();
+const localArtwork=new WeakMap();
 // Keep the private catalog out of the renderer. Only explicit selections get a caption or art.
 function studio(year,rows){
   const canvas=node('canvas','ticket');
@@ -185,8 +186,19 @@ function studio(year,rows){
   const works=div('choices'),custom=div('selection'),paletteRow=div('swatches');
   let layout='journal',square=false,chosen=[],highlights=false,version=0;
   let album=false,page=0,slides=[],packing=false;
-  if(!ballots.has(year))ballots.set(year,{top:[],awards:[]});
-  const {top,awards}=ballots.get(year);
+  if(!ballots.has(year))ballots.set(year,new Map(kinds.map(k=>[k,{top:[],awards:[]}])));
+  const groups=ballots.get(year);
+  let section='top',kind=kinds[0],tag='';
+  // One source of page order for previews, rank changes and the ZIP.
+  function chapters(){
+    return kinds.filter(k=>selected.has(k)).flatMap(k=>{
+      const {top,awards}=groups.get(k),label=labels[k][0];
+      return [
+        {k,section:'top',entries:top,limit:5,heading:label+(top.length===10?'年度十佳':'年度精选')},
+        {k,section:'awards',entries:awards,limit:4,heading:label+'分类最爱'}
+      ];
+    });
+  }
   function downloadURL(href,filename){
     const link=node('a','');link.href=href;link.download=filename;link.click();
   }
@@ -200,7 +212,7 @@ function studio(year,rows){
   },'primary');
   const bundle=action('下载整套 ZIP','download',async()=>{
     const current=version,files=[];
-    packing=true;bundle.disabled=true;
+    packing=true;bundle.disabled=true;bundle.lastChild.textContent='打包中…';
     const scratch=node('canvas','');scratch.width=canvas.width;scratch.height=canvas.height;
     try{
       for(const slide of slides){
@@ -215,7 +227,7 @@ function studio(year,rows){
     }catch{
       caption.textContent='打包失败，请逐页下载 PNG。';
     }finally{
-      packing=false;bundle.disabled=download.disabled||slides.length<2;
+      packing=false;bundle.lastChild.textContent='下载整套 ZIP';bundle.disabled=download.disabled||slides.length<2;
     }
   },'primary');
   const actions=div('export-bar',download,bundle,size);
@@ -260,7 +272,7 @@ function studio(year,rows){
     for(const btn of paletteRow.children)btn.setAttribute('aria-pressed',btn.textContent===(ticket?ticketColor:printColor.label));
   }
   function options(pool){
-    return pool.map(r=>[indexOf.get(r),labels[r.kind][0]+' · '+short(r)+(r.stars===5?' ★':'')+(r.cover?'':' · 字卡')]);
+    return pool.map(r=>[indexOf.get(r),labels[r.kind][0]+' · '+short(r)+(r.stars===5?' ★':'')+(r.cover||localArtwork.has(r)?'':' · 设计封面')]);
   }
   function fields(){
     const choices=options(active());
@@ -268,10 +280,12 @@ function studio(year,rows){
     for(let i=0;i<6;i++){
       const menu=selector('海报作品 '+(i+1),[['','不展示'],...choices],v=>{
         chosen[i]=v===''?null:rows[Number(v)];highlights=false;
-        syncMenus();draw();
+        fields();draw();
       });
       menu.value=chosen[i]?indexOf.get(chosen[i]):'';
-      custom.append(node('label','slot',small('0'+(i+1)),menu));
+      const slot=div('slot',small('0'+(i+1)),menu);
+      if(chosen[i])slot.append(coverButton(chosen[i],()=>0));
+      custom.append(slot);
     }
     syncMenus();
   }
@@ -285,7 +299,7 @@ function studio(year,rows){
     const groups=[...selected].map(k=>rows.filter(r=>r.kind===k&&r.stars===5));
     chosen=[];
     for(const withCover of [true,false]){
-      const queues=groups.map(g=>g.filter(r=>!!r.cover===withCover));
+      const queues=groups.map(g=>g.filter(r=>(!!r.cover||localArtwork.has(r))===withCover));
       while(chosen.length<6&&queues.some(q=>q.length)){
         for(const q of queues)if(q.length&&chosen.length<6)chosen.push(q.shift());
       }
@@ -293,8 +307,11 @@ function studio(year,rows){
     highlights=true;fields();draw();
   });
   const reset=action('仅数字','refresh-cw',()=>{
-    if(album&&(top.length||awards.length)&&!confirm('清空本年度的十佳和分类最爱？'))return;
-    if(album)top.length=awards.length=page=0;
+    if(album&&chapters().some(ch=>ch.entries.length)&&!confirm('清空本年度所有媒介的十佳和分类最爱？'))return;
+    if(album){
+      for(const ch of chapters())ch.entries.length=0;
+      page=0;
+    }
     chosen=[];highlights=false;classic.clear();
     works.querySelectorAll('select').forEach(el=>el.value='');
     toggles.tags.checked=toggles.stars.checked=false;fields();refreshList();refreshResults();draw();
@@ -305,15 +322,14 @@ function studio(year,rows){
     media.append(checkbox(labels[k][0],true,enabled=>{
       if(enabled)selected.add(k);
       else {
-        if([...top,...awards].some(x=>x.work.kind===k)&&!confirm('同时移除年度评选中已选的'+labels[k][0]+'？')){
+        const {top,awards}=groups.get(k);
+        if((top.length||awards.length)&&!confirm('同时移除年度评选中已选的'+labels[k][0]+'？')){
           media.querySelectorAll('input')[kinds.indexOf(k)].checked=true;return;
         }
         selected.delete(k);classic.delete(k);
         works.querySelector('[data-kind="'+k+'"] select').value='';
         chosen=chosen.filter(r=>r&&r.kind!==k);
-        for(const list of [top,awards]){
-          for(let i=list.length-1;i>=0;i--)if(list[i].work.kind===k)list.splice(i,1);
-        }
+        top.length=awards.length=0;
       }
       page=0;toggles.tags.checked=false;fields();refreshPool();refreshList();draw();
     }));
@@ -323,43 +339,54 @@ function studio(year,rows){
     menu.disabled=!titles.length;
     const choice=node('label','',labels[k][0],menu);choice.dataset.kind=k;works.append(choice);
   }
-  let section='top',kind='',tag='';
   const filters=div('award-filters'),results=div('nominees'),list=div('ballot'),progress=small('');
+  progress.setAttribute('role','status');
   const search=node('input','');search.type='search';search.placeholder='搜索当年作品';
   search.setAttribute('aria-label',search.placeholder);search.oninput=refreshResults;
   const prize=node('input','prize');prize.maxLength=16;
   prize.setAttribute('aria-label','奖项名称');prize.oninput=refreshResults;
-  const tabs=segments('评选项目',[['top','年度十佳'],['prize','分类最爱']],v=>{
-    section=v;search.value='';refreshPool();refreshList();
+  function switchPool(k,s,destination){
+    if(kind!==k||section!==s){
+      kind=k;section=s;tag='';search.value='';refreshPool();refreshList();
+      results.scrollTop=0;
+    }
+    page=destination??pageOf(groups.get(kind)[section],0);showPage();
+  }
+  const mediaTabs=segments('评选媒介',kinds.map(k=>[k,labels[k][0]]),k=>switchPool(k,section));
+  mediaTabs.classList.add('media-tabs');
+  for(const btn of mediaTabs.children)btn.prepend(icon(glyph[btn.dataset.value]));
+  const tabs=segments('评选项目',[['top','年度十佳'],['awards','分类最爱']],v=>{
+    switchPool(kind,v);
   });
   const presets=div('presets');
-  const picker=div('picker',tabs,presets,filters,prize,progress,results,list);
+  const picker=div('picker',mediaTabs,tabs,presets,filters,prize,progress,results,list);
   const two=n=>String(n).padStart(2,'0');
   function refreshPool(){
-    if(!selected.has(kind))kind=selected.size===1?[...selected][0]:'';
+    if(!selected.has(kind)){kind=[...selected][0];tag='';search.value=''}
+    for(const btn of mediaTabs.children){
+      btn.hidden=!selected.has(btn.dataset.value);
+      btn.setAttribute('aria-pressed',btn.dataset.value===kind);
+    }
+    mediaTabs.hidden=selected.size===1;
     presets.replaceChildren();presets.hidden=section==='top';
     for(const [k,t,label] of [['movie','动画','动画片'],['movie','科幻','科幻片'],['movie','喜剧','喜剧片'],
         ['book','漫画','漫画'],['book','科幻','科幻书'],['book','文学小说','小说']]){
-      if(!selected.has(k)||!rows.some(r=>r.kind===k&&r.tags.includes(t)))continue;
+      if(k!==kind||!rows.some(r=>r.kind===k&&r.tags.includes(t)))continue;
       const btn=node('button','',label);
       btn.title='我最喜欢的'+label;
       btn.onclick=()=>{
-        kind=k;tag=t;search.value='';refreshPool();
+        tag=t;search.value='';refreshPool();
         prize.value=btn.title;refreshResults();
       };
       presets.append(btn);
     }
-    const pool=active().filter(r=>!kind||r.kind===kind);
-    const mediaMenu=selector('评选媒介',[['','全部媒介'],...kinds.filter(k=>selected.has(k)).map(k=>[k,labels[k][0]])],v=>{
-      kind=v;tag='';refreshPool();
-    });
-    mediaMenu.value=kind;
+    const pool=rows.filter(r=>r.kind===kind);
     const tags=frequency(pool);
     if(!tags.some(([name])=>name===tag))tag='';
     const genre=selector('评选题材',[['','全部题材'],...tags.map(([t,n])=>[t,t+' ('+n+')'])],v=>{
       tag=v;suggest();refreshResults();
     });
-    genre.value=tag;filters.replaceChildren(mediaMenu,genre,search);
+    genre.value=tag;filters.replaceChildren(genre,search);
     suggest();refreshResults();
   }
   function suggest(){
@@ -369,12 +396,14 @@ function studio(year,rows){
   }
   function refreshResults(){
     const query=search.value.trim().toLowerCase();
-    const pool=active().filter(r=>(!kind||r.kind===kind)&&(!tag||r.tags.includes(tag))&&r.title.toLowerCase().includes(query));
+    const pool=rows.filter(r=>r.kind===kind&&(!tag||r.tags.includes(tag))&&r.title.toLowerCase().includes(query));
+    const {top,awards}=groups.get(kind);
     const ranking=section==='top',entries=ranking?top:awards;
     const duplicate=!ranking&&awards.some(x=>x.prize===prize.value.trim());
     prize.hidden=ranking;
-    progress.textContent=pool.length+' 项候选 · '+(ranking?'已选 '+top.length+' / 10':
+    progress.textContent=labels[kind][0]+' · '+pool.length+' 项候选 · '+(ranking?'已选 '+top.length+' / 10':
       duplicate?'该奖项已选，请更换奖名':!prize.value.trim()?'请填写奖项名称':'已选 '+awards.length+' 项');
+    const scroll=results.scrollTop;
     results.replaceChildren();
     if(!pool.length)results.append(small('没有符合条件的已完成作品'));
     for(const work of pool){
@@ -382,8 +411,14 @@ function studio(year,rows){
       const btn=node('button','nominee');
       btn.disabled=ranking?rank>=0||top.length>=10:duplicate||!prize.value.trim();
       btn.title=work.title;
-      btn.append(small(labels[work.kind][0]),node('span','',short(work)),small(work.stars?work.stars+' 星':'未评'),
-        small(ranking&&rank>=0?'第 '+(rank+1)+' 名':work.cover?'封面':'字卡'));
+      const customArt=localArtwork.get(work);
+      const thumb=customArt||work.cover?node('img','mini'):icon(glyph[kind]);
+      if(customArt||work.cover){
+        thumb.alt='';thumb.loading='lazy';thumb.src=customArt?customArt.src:work.cover;
+        thumb.onerror=()=>thumb.replaceWith(icon(glyph[kind]));
+      }
+      btn.append(thumb,node('span','',short(work)),small(work.stars?work.stars+' 星':'未评'),
+        small(ranking&&rank>=0?'第 '+(rank+1)+' 名':btn.disabled?'':'入选'));
       btn.onclick=()=>{
         entries.push({work,prize:ranking?'':prize.value.trim()});
         page=pageOf(entries,entries.length-1);
@@ -391,14 +426,25 @@ function studio(year,rows){
       };
       results.append(btn);
     }
+    results.scrollTop=scroll;
   }
   function pageOf(entries,i){
-    return entries===top?1+Math.floor(i/5):1+Math.ceil(top.length/5)+Math.floor(i/4);
+    if(!entries.length)return 0;
+    let start=1;
+    for(const ch of chapters()){
+      if(entries===ch.entries)return start+Math.floor(i/ch.limit);
+      start+=Math.ceil(ch.entries.length/ch.limit);
+    }
+    return 0;
   }
   function refreshList(){
     for(const btn of tabs.children)btn.setAttribute('aria-pressed',btn.dataset.value===section);
     list.replaceChildren();
-    const entries=section==='top'?top:awards;
+    const entries=groups.get(kind)[section];
+    albumHeading.lastChild.textContent=kinds.filter(k=>selected.has(k)).map(k=>{
+      const group=groups.get(k);
+      return labels[k][0]+' '+(section==='top'?group.top.length+' / 10':group.awards.length+' 项');
+    }).join(' · ');
     entries.forEach(({work,prize},i)=>{
       const label=prize||'第 '+(i+1)+' 名';
       const move=step=>{
@@ -413,14 +459,51 @@ function studio(year,rows){
       up.disabled=i===0;down.disabled=i===entries.length-1;
       const remove=node('button','remove','移除');
       remove.setAttribute('aria-label','移除'+label);
-      remove.onclick=()=>{entries.splice(i,1);refreshList();refreshResults();draw()};
+      remove.onclick=()=>{
+        entries.splice(i,1);page=pageOf(entries,Math.min(i,entries.length-1));
+        refreshList();refreshResults();draw();
+      };
       const text=node('button','ballot-name',small(label),node('span','',short(work)));
       text.title='预览第 '+(pageOf(entries,i)+1)+' 页';
       text.onclick=()=>{page=pageOf(entries,i);showPage();proof.scrollIntoView()};
-      list.append(div('ballot-row',text,up,down,remove));
+      list.append(div('ballot-row',text,coverButton(work,()=>pageOf(entries,i)),up,down,remove));
     });
   }
+  function coverButton(work,destination){
+    const label=(localArtwork.has(work)||work.cover?'换封面':'补封面');
+    const btn=action(label,'upload',()=>{
+      const input=node('input','');input.type='file';input.accept='image/png,image/jpeg,image/webp';
+      input.onchange=async()=>{
+        const file=input.files[0];if(!file)return;
+        try{
+          if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>12*1024*1024)throw Error();
+          const img=await createImageBitmap(file);
+          const scale=Math.min(1,1200/Math.max(img.width,img.height));
+          const art=node('canvas','');art.width=Math.max(1,Math.round(img.width*scale));art.height=Math.max(1,Math.round(img.height*scale));
+          try{art.getContext('2d').drawImage(img,0,0,art.width,art.height)}finally{img.close()}
+          const photo=new Image();photo.src=art.toDataURL();await photo.decode();
+          if(!btn.isConnected)return;
+          localArtwork.set(work,photo);
+          page=destination();fields();refreshList();refreshResults();draw();
+        }catch{alert('图片无法读取，请选择 12 MB 以内的 JPG、PNG 或 WebP 图片。')}
+      };
+      input.click();
+    },'cover-edit');
+    btn.title=label+' · '+short(work)+'（仅本次使用）';
+    btn.setAttribute('aria-label',btn.title);
+    return btn;
+  }
   const pages=div('pages');
+  function turn(i){
+    const slide=slides[i];
+    if(slide)switchPool(slide.k??kind,slide.section??section,i);
+  }
+  const before=action('','chevron-left',()=>turn(page-1),'step');
+  const after=action('','chevron-right',()=>turn(page+1),'step');
+  for(const [btn,name] of [[before,'上一页'],[after,'下一页']]){
+    btn.setAttribute('aria-label',name);btn.title=name;
+  }
+  const pager=div('pager',before,pages,after);
   const albumHeading=div('album-heading',node('h3','','我的年度评选'),small(''));
   const finish=action('预览整套','chevron-right',()=>{page=0;showPage();proof.scrollIntoView()},'primary');
   picker.append(div('finish',small('本页临时草稿 · 关闭或刷新后清空'),finish));
@@ -428,10 +511,14 @@ function studio(year,rows){
     const slide=slides[page];if(!slide)return;
     drawPrint(canvas,slide,layout,printColor);
     for(const [i,btn] of Array.from(pages.children).entries())btn.setAttribute('aria-pressed',i===page);
+    before.disabled=page===0;after.disabled=page===slides.length-1;
+    const current=pages.children[page];
+    pages.scrollLeft=current.offsetLeft-(pages.clientWidth-current.offsetWidth)/2;
     canvas.setAttribute('aria-label',year+' 年海报预览 · 第 '+(page+1)+' / '+slides.length+' 页');
   }
   const loaded=new Map();
   function artwork(r){
+    if(localArtwork.has(r))return localArtwork.get(r);
     if(!r.cover)return null;
     if(!loaded.has(r)){
       const img=new Image();img.src=r.cover;
@@ -442,7 +529,8 @@ function studio(year,rows){
   async function draw(){
     const request=++version;
     const scope=active(),ticket=layout==='classic';
-    const picks=album?[...top,...awards]:[];
+    const sections=album?chapters():[];
+    const picks=sections.flatMap(ch=>ch.entries);
     const worksToShow=album?picks.map(x=>x.work):ticket?kinds.filter(k=>classic.has(k)).map(k=>classic.get(k)):chosen.filter(Boolean);
     const counts=kinds.filter(k=>selected.has(k)).map(kind=>({kind,label:labels[kind][1],unit:labels[kind][4],count:count(scope,kind)}));
     const hasMonths=scope.some(r=>r.date.length>=7);
@@ -459,9 +547,8 @@ function studio(year,rows){
     for(const choice of works.children)choice.hidden=!selected.has(choice.dataset.kind);
     toggles.tags.parentNode.hidden=!topics.length;toggles.months.parentNode.hidden=!hasMonths;
     ratios.hidden=ticket;custom.hidden=auto.hidden=ticket||album;works.hidden=!ticket;
-    picker.hidden=pages.hidden=bundle.hidden=albumHeading.hidden=!album;
-    subhead.firstChild.textContent=album?'分享内容':'分享作品';
-    albumHeading.lastChild.textContent='十佳 '+top.length+' / 10 · 分类最爱 '+awards.length+' 项';
+    picker.hidden=pager.hidden=bundle.hidden=albumHeading.hidden=!album;
+    subhead.firstChild.textContent=album?'全部榜单':'分享作品';
     auto.disabled=!scope.some(r=>r.stars===5);
     swatches(ticket);
     finish.disabled=download.disabled=bundle.disabled=true;canvas.style.visibility='hidden';
@@ -473,36 +560,37 @@ function studio(year,rows){
     canvas.width=1080;canvas.height=!ticket&&square?1080:1440;
     if(album){
       slides=[{...data,names:[],highlights:false}];
-      function chapter(entries,limit,offset,heading){
+      let offset=0;
+      for(const {k,section,entries,limit,heading} of sections){
         for(let i=0;i<entries.length;i+=limit){
           const group=entries.slice(i,i+limit).map((x,j)=>({
             ...names[offset+i+j],prize:x.prize,rank:i+j+1
           }));
-          slides.push({year,counts,demo,partial:incomplete,names:group,heading,stars:null,tags:[],months:null});
+          slides.push({year,k,section,counts:counts.filter(r=>r.kind===k),demo,partial:incomplete,names:group,heading,stars:null,tags:[],months:null});
         }
+        offset+=entries.length;
       }
-      chapter(top,5,0,top.length===10?'年度十佳':'年度精选');
-      chapter(awards,4,top.length,'分类最爱');
       pages.replaceChildren();
       slides.forEach((slide,i)=>{
         slide.folio=two(i+1)+' / '+two(slides.length);
         const range=i?two(slide.names[0].rank)+(slide.names.length>1?'–'+two(slide.names.at(-1).rank):''):'';
         const btn=node('button','',i?slide.heading+' '+range:'年度封面');
-        btn.onclick=()=>{page=i;showPage()};pages.append(btn);
+        btn.onclick=()=>turn(i);pages.append(btn);
       });
       page=Math.min(page,slides.length-1);showPage();
       bundle.disabled=packing||slides.length===1;
     }else if(ticket)drawTicket(canvas,data,palettes[ticketColor]);
     else drawPrint(canvas,data,layout,printColor);
     const covers=images.filter(Boolean).length;
-    const summary=[names.length&&names.length+' 个作品名',covers&&covers+' 张封面',!ticket&&names.length>covers&&(names.length-covers)+' 张字卡',tags.length&&tags.length+' 个标签'].filter(Boolean);
-    if(awards.length&&album)summary.push(awards.length+' 个奖名');
+    const summary=[names.length&&names.length+' 个作品名',covers&&covers+' 张封面',!ticket&&names.length>covers&&(names.length-covers)+' 张设计封面',tags.length&&tags.length+' 个标签'].filter(Boolean);
+    const prizes=picks.filter(x=>x.prize).length;
+    if(prizes)summary.push(prizes+' 个奖名');
     caption.textContent=(album?'共 '+slides.length+' 页 · ':'')+(summary.length?'含 '+summary.join('、')+' · 不含短评':'仅统计数字 · 不含作品名和短评');
     size.textContent=canvas.width+' × '+canvas.height+' px';
     canvas.style.visibility='';finish.disabled=download.disabled=false;
   }
   const tool=div('studio-title',title(year+' 年分享海报'),node('em','','The Print Shop'));
-  const proof=div('proof-area',preview,pages,caption,actions);
+  const proof=div('proof-area',preview,pager,caption,actions);
   controls.append(modes,styles,ratios,paletteRow,node('h3','','统计范围'),media,extras,albumHeading,picker,subhead,custom,works);
   social.replaceChildren(tool,proof,controls);
   fields();refreshPool();refreshList();draw();

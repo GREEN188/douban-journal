@@ -237,8 +237,8 @@ def visit_list(page, base, start, owner, *, wish, covers_only=False, review_flag
         if cover_response(response):
             responses[response.url] = response
 
-    if wish:
-        page.on("response", remember)
+    # Annual picks come from completed works. Reuse only images already loaded by this page.
+    page.on("response", remember)
     try:
         visit(page, base.geturl() + f"?start={start}&sort=time&rating=all&filter=all&mode=grid")
         if not same_page(page.url, base, start):
@@ -246,12 +246,11 @@ def visit_list(page, base, start, owner, *, wish, covers_only=False, review_flag
         data = page.evaluate(READ_LIST, dict(coversOnly=covers_only, reviewFlags=review_flags and not wish))
         if data["blocked"] or not data["signed"] or (data["mine"] and profile(data["mine"]) != owner):
             raise Stopped("遇到验证、会话失效或账号变化，已停止。")
-        if wish:
+        if data["items"]:
             read_covers(page, responses, data["items"])
         return data
     finally:
-        if wish:
-            page.remove_listener("response", remember)
+        page.remove_listener("response", remember)
 
 
 def same_page(url, base, start):
@@ -295,7 +294,7 @@ def read_list(page, owner, kind, status, seen, previous=None, *, review_flags=Fa
             row = build.normalize(dict(item, status=status), kind)
             if not row or not re.fullmatch(kind + r":\d+", row["key"]) or row["key"] in seen:
                 raise Stopped(incomplete)
-            if status == "wish" and item.get("thumbnail"):
+            if item.get("thumbnail"):
                 row["cover"] = item["thumbnail"]
             elif previous and previous.get(row["key"], {}).get("cover"):
                 row["cover"] = previous[row["key"]]["cover"]

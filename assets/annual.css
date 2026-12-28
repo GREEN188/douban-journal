@@ -2,7 +2,7 @@
 #annual .book{--bar:var(--leaf);--mat:#eef4dc;--label:#405b1c}
 #annual .movie{--bar:var(--pen);--mat:#e9f0ff;--label:#20378c}
 #annual .music{--bar:#9890d7;--mat:#efecfe;--label:#484478}
-#annual :is(.report-bar,.banner,.tally,.subhead,.legend,.strip-head,.stars,.check,.option-row,.swatches,.swatch,.choices label){
+#annual :is(.report-bar,.banner,.tally,.subhead,.legend,.strip-head,.stars,.check,.option-row,.swatch),#annual .choices label{
   display:flex;align-items:center;gap:12px
 }
 #annual .report-bar{padding:16px 0;border-bottom:1px solid;gap:18px}
@@ -15,7 +15,6 @@
 .seal{margin-left:auto;padding:10px 16px;border:3px double;transform:rotate(4deg);font:600 20px/1.6 var(--serif);color:var(--leaf);text-align:center}
 .banner h1,.studio-title h2{color:var(--pen);font-family:"Zhupipi Hand","Kaiti SC",var(--serif)}
 #annual .banner em,#annual .studio-title em{color:var(--leaf)}
-.studio-title:after{content:'';width:60px;height:30px;background:repeating-conic-gradient(var(--pen) 0 25%,transparent 0 50%) 0 0/30px 30px;transform:rotate(-3deg)}
 .seal small{display:block;border-top:1px dashed;color:inherit;font:14px/1.75 Georgia,serif}
 .ribbon,.highlights{display:grid;grid-template-columns:repeat(var(--media),1fr)}
 .ribbon{border-block:1px solid}
@@ -66,7 +65,7 @@
 .studio{display:grid;grid-template-columns:1.04fr 1fr;align-items:start;column-gap:46px;row-gap:24px;border-top:3px double;padding:22px 0 44px;margin-top:28px}
 .studio-title{display:flex;gap:16px;align-items:baseline;grid-column:1/-1}
 .studio h2{font-size:30px}
-.proof-area{position:sticky;top:12px;width:100%;max-width:min(525px,calc(75vh - 151px));justify-self:center}
+.proof-area{position:sticky;top:12px;width:100%;max-width:min(525px,calc(75vh - 162px));justify-self:center}
 .proof{box-shadow:0 6px 24px #2137491c;margin-bottom:12px}
 .ticket{width:100%;height:auto;display:block}
 .settings h3{font-size:18px;border-bottom:1px solid var(--rule);padding-bottom:7px;margin-top:17px}
@@ -74,9 +73,10 @@
 .segments button{flex:1;font-weight:600;border:0;min-height:41px;background:none;padding:5px;font-size:14px}
 .segments button:hover{background:#ffffffa8}
 .segments button[aria-pressed=true]{color:white;background:var(--pen)}
-#annual .swatches{flex-wrap:wrap;gap:6px;margin-top:12px}
-#annual .swatch{gap:6px;font-size:14px;min-height:40px;border-color:transparent}
-.swatch:before{content:'';width:18px;height:18px;background:var(--color);border-radius:50%}
+#annual .swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:12px}
+#annual .swatches:not([data-layout="classic"]){grid-template-columns:repeat(4,1fr)}
+#annual .swatch{justify-content:flex-start;padding:4px;gap:6px;font-size:13px;min-height:38px;border-color:transparent}
+.swatch:before{content:'';width:21px;height:21px;flex:none;background:var(--color);border-radius:50%}
 #annual .swatch[aria-pressed=true]{border-color:var(--ink);background:white}
 #annual .option-row{flex-wrap:wrap;gap:0 18px}
 #annual .check{min-height:42px;gap:6px;cursor:pointer}
@@ -89,27 +89,39 @@
 .work-head h3{margin:0 auto 0 0;border:0;padding:0}
 .work-head button{font-size:14px}
 .selection{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin:0 0 16px}
-.slot select{width:100%;padding:7px 5px;height:41px;font-size:14px}
+.slot select{flex:1;padding:7px 5px;height:41px;font-size:14px}
 .slot small{flex:none;font:italic 16px Georgia,serif}
 .export-bar{margin-top:10px;flex-wrap:wrap}
 .export-bar button{min-height:46px}
 .studio button:disabled{cursor:default;opacity:.55}
+.studio .nominee:disabled{opacity:.8}
 .pages,.album-heading,.ballot-row,.award-filters,.nominee,.finish,.presets{display:flex;align-items:center;gap:6px}
 .finish{flex-wrap:wrap;margin-top:12px;justify-content:space-between}
 .presets{flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
 .presets button{font-size:14px;border:0;border-bottom:2px solid var(--leaf);border-radius:0;padding:3px}
-.pages{flex-wrap:wrap;margin:10px 0}
-.pages button{padding:6px 8px;font-size:13px}
+.pager{display:flex;align-items:center;gap:5px;margin:10px 0}
+.step,.shift{flex:none;width:36px;height:40px;display:grid;place-items:center;padding:0}
+.pages{overflow-x:auto;position:relative;scrollbar-width:thin;flex:1;overscroll-behavior-inline:contain}
+.pages button:focus-visible{outline-offset:-2px}
+.pages button{flex:none;min-height:40px;padding:5px 7px;font-size:13px}
 .pages button[aria-pressed=true]{background:var(--leaf);color:white}
-.album-heading{justify-content:space-between;margin:14px 0 10px}
+.album-heading{justify-content:space-between;flex-wrap:wrap;margin:14px 0 10px}
 .album-heading h3{margin:0;border:0;padding:0}
+.media-tabs{background:none;border-bottom:1px solid var(--rule);padding:0;border-radius:0}
+.media-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:0}
+.media-tabs button[aria-pressed=true]{background:#eff5de;color:#375418;box-shadow:inset 0 -3px var(--leaf)}
 .award-filters select,.award-filters input{flex:1;padding:7px;font-size:14px}
 .award-filters input{flex:1.4}
 .prize{width:100%;margin-top:8px;border-color:var(--leaf)}
 .picker>small{display:block;margin:8px 0}
 .nominees{max-height:225px;overflow:auto;border-block:1px solid var(--rule);overscroll-behavior:contain}
 .nominee,.ballot-name{text-align:left;width:100%;border:0;border-radius:0;padding:9px 6px;gap:12px}
-.nominee{border-bottom:1px dashed var(--rule)}
+.nominee{border-bottom:1px dashed var(--rule);min-height:54px;padding-block:5px}
+.nominee img{width:30px;height:42px;object-fit:contain}
+.nominee .icon{padding:6px;opacity:.55}
+.nominee:enabled small:last-child{background:#edf4da;padding:4px 0;border-radius:4px;color:#385612;text-align:center}
+.nominee:enabled:hover small:last-child{background:var(--leaf);color:white}
+.nominee:focus-visible{outline-offset:-2px}
 .nominee span,.ballot-name span{flex:1;overflow-wrap:anywhere}
 .nominee small{flex:none}
 .nominee small:last-child{width:48px;text-align:right;color:var(--leaf)}
@@ -117,11 +129,17 @@
 .ballot-row{border-bottom:1px dotted var(--rule)}
 .ballot-name{flex:1;overflow-wrap:anywhere}
 .ballot-name small{display:block;color:var(--leaf)}
-.shift,.remove{border:0;padding:8px;font-size:13px}
-.shift img{display:block}
+.shift,.remove,.cover-edit{flex:none;font-size:13px}
+.remove,.cover-edit{display:flex;align-items:center;gap:4px;padding:5px;min-height:40px;border:0}
+.cover-edit{color:var(--pen)}
+.remove{color:#993f32}
+.remove:hover{background:#fff0ee}
+.slot{gap:5px}
+.slot .cover-edit{font-size:0;gap:0;width:34px;justify-content:center}
 .shift img{transform:rotate(90deg)}
 @media(max-height:600px){.proof-area{position:static;max-width:460px}}
 @media(max-width:850px){
+  #annual .swatches:not([data-layout="classic"]){grid-template-columns:repeat(2,1fr)}
   .selection{grid-template-columns:1fr}
   .work-head button{padding:4px}
   .segments button{font-size:13px}
@@ -129,11 +147,12 @@
 @media(max-width:700px){
   .studio-title{justify-content:center;flex-wrap:wrap;gap:2px 10px}
   .studio-title em{font-size:18px}
-  .studio-title:after{display:none}
   .studio-title h2{font-size:23px}
   .studio .proof-area{position:static;max-width:380px}
-  .award-filters{flex-wrap:wrap}
-  .award-filters input{flex-basis:100%}
+  .ballot-row{gap:3px;flex-wrap:wrap}
+  .ballot-name{flex-basis:100%;padding:7px 0 0}
+  .ballot-row .cover-edit{margin-right:auto}
+  .ballot-row .shift,.ballot-row .remove{width:44px;min-height:44px;justify-content:center}
   .nominee{gap:7px;font-size:14px}
   .studio .selection{grid-template-columns:1fr 1fr}
   .slot{gap:4px}
@@ -141,6 +160,12 @@
   .slot small{display:none}
   .export-bar{padding-block:9px;justify-content:space-between}
   .settings h3{font-size:16px}
+}
+@media(max-width:365px){
+  #annual .swatch{font-size:12px;gap:3px}
+  .swatch:before{width:15px;height:15px}
+  .studio .selection{grid-template-columns:1fr}
+  .studio .export-bar button{font-size:13px;padding-inline:8px}
 }
 @media(max-width:1000px){
   .tally small{flex-basis:100%}
@@ -178,7 +203,6 @@
   .highlights,.studio{grid-template-columns:1fr}
   .studio{margin-top:20px;padding-top:20px}
   .settings h2{font-size:27px}
-  #annual .swatch{padding:6px;font-size:13px}
   .work{grid-template-columns:77px 50px 1fr 38px;gap:5px;font-size:13px}
   .work small,.work .key{font-size:11px}
   #annual .filters input{flex:1}

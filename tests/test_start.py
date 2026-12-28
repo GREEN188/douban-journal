@@ -33,7 +33,8 @@ class AutoTests(unittest.TestCase):
     def read(self, *pages, previous=None):
         page = Mock()
         page.goto.side_effect = lambda url, **kw: setattr(page, "url", url) or Mock(ok=True)
-        page.evaluate.side_effect = pages
+        snapshots = iter(pages)
+        page.evaluate.side_effect = lambda script, *args: [] if script == start.THUMBNAILS else next(snapshots)
         return start.read_list(page, OWNER, "book", "collect", set(), previous)
 
     def test_all_pages_reach_the_report(self, _):
@@ -222,6 +223,78 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_annual_lists_are_independent_and_cover_edits_are_local(self):
+        from playwright.sync_api import sync_playwright, expect
+
+        kinds = ["book", "movie"]
+        rows = [dict(kind=k, title=k+chr(65+i), status="collect", date="2025-02-01",
+                     tags=["科幻"], stars=4) for k in kinds for i in range(11)]
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page(viewport={"width":931, "height":788})
+            view.context.set_offline(True)
+            view.set_default_timeout(4500)
+            errors = []
+            view.on("pageerror", lambda err: errors.append(str(err)))
+            path = Path(tmp)/"annual.html"
+            path.write_text(start.build.annual(rows, kinds, [], True), encoding="utf-8")
+            view.goto(path.as_uri())
+
+            def click(label):
+                view.get_by_role("button", name=label, exact=True).click()
+
+            click("年度评选")
+            click("年度画刊")
+            self.assertEqual(view.locator(".swatch").count(), 8)
+            for color in ("彩铅浅格", "彩铅海湾", "彩铅杏橙"):
+                click(color)
+                self.assertTrue(view.locator(".ticket").evaluate("""canvas=>{
+                    const data=canvas.getContext('2d').getImageData(0,0,40,40).data;
+                    return [0,1,2].some(channel=>new Set(data.filter((_,i)=>i%4===channel)).size>35);
+                }"""))
+            for medium in ("图书", "影视"):
+                click(medium)
+                click("年度十佳")
+                for i in range(10):
+                    view.locator(".nominee:enabled").first.click()
+                self.assertEqual(view.locator(".nominee:enabled").count(), 0)
+                click("分类最爱")
+                view.get_by_label("奖项名称").fill("同名奖")
+                view.locator(".nominee:enabled").first.click()
+                self.assertEqual(view.locator(".nominee:enabled").count(), 0)
+            self.assertEqual(view.locator(".pages button").count(), 7)
+            click("图书年度十佳 06–10")
+            self.assertEqual(view.locator(".ballot-row").count(), 10)
+            self.assertIn("bookA", view.locator(".ballot").inner_text())
+            click("下一页")
+            self.assertEqual(view.locator(".pages [aria-pressed=true]").inner_text(), "图书分类最爱 01")
+            self.assertEqual(view.locator(".ballot-row").count(), 1)
+            with view.expect_file_chooser() as picker:
+                view.locator(".ballot .cover-edit").click()
+            picker.value.set_files(dict(name="test.png", mimeType="image/png",
+                                        buffer=view.screenshot(clip=dict(x=0,y=0,width=80,height=120))))
+            expect(view.locator(".proof-area")).to_contain_text("2 张封面、20 张设计封面")
+            click("上一页")
+            click("移除第 1 名")
+            self.assertIn("图书年度精选", view.locator(".pages").inner_text())
+            self.assertIn("影视年度十佳", view.locator(".pages").inner_text())
+            view.once("dialog", lambda dialog: dialog.accept())
+            view.get_by_label("图书", exact=True).uncheck()
+            expect(view.locator(".pages button")).to_have_count(4)
+            self.assertNotIn("book", view.locator(".ballot").inner_text())
+            self.assertIn("movieA", view.locator(".ballot").inner_text())
+            for width in (320, 390, 931):
+                view.set_viewport_size(dict(width=width, height=800))
+                self.assertLessEqual(view.evaluate("document.documentElement.scrollWidth"), width)
+                self.assertTrue(view.locator(".swatch").evaluate_all(
+                    "buttons=>buttons.every(b=>b.offsetHeight<=44&&b.scrollWidth<=b.clientWidth)"))
+            view.reload()
+            click("年度评选")
+            self.assertEqual(view.locator(".ballot-row").count(), 0)
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_annual_ballot_pages_and_png_archive(self):
         import zipfile
         from playwright.sync_api import sync_playwright
@@ -345,7 +418,7 @@ class BrowserTests(unittest.TestCase):
             click("精选五星")
             self.assertTrue(art_present())
             self.assertIn("纸船A", view.evaluate("printed.splice(0)"))
-            self.assertIn("6 个作品名、1 张封面、5 张字卡", view.locator(".studio").inner_text())
+            self.assertIn("6 个作品名、1 张封面、5 张设计封面", view.locator(".studio").inner_text())
             click("仅数字")
             self.assertEqual(view.evaluate("printed.splice(0)"), initial)
             self.assertFalse(art_present())
@@ -829,9 +902,11 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual({p.name for p in output.iterdir()}, {"private.html", "annual.html", "summary.html"})
             report = (output/"private.html").read_text(encoding="utf-8")
             rows = json.JSONDecoder().raw_decode(report.split("const data=", 1)[1])[0]["rows"]
-            self.assertEqual([r["status"] for r in rows if "cover" in r], ["wish"])
+            self.assertCountEqual([r["status"] for r in rows if "cover" in r], ["collect","collect","wish"])
             self.assertNotIn(address, report)
-            self.assertNotIn("data:image/jpeg", (output/"annual.html").read_text(encoding="utf-8"))
+            annual = (output/"annual.html").read_text(encoding="utf-8")
+            self.assertNotIn(address, annual)
+            self.assertEqual(annual.count('"cover":"data:image/jpeg'), 2)
             self.assertEqual(report.count('"status":"collect"'), 3)
             self.assertEqual(report.count('"status":"wish"'), 1)
             self.assertFalse(any("hasReview" in r for r in rows))
