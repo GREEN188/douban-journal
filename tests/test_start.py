@@ -222,6 +222,74 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_annual_ballot_pages_and_png_archive(self):
+        import zipfile
+        from playwright.sync_api import sync_playwright
+
+        rows = [start.build.normalize(dict(title="云朵"+chr(65+i), rating=3, date="2024-05-01",
+                                            tags=["动画" if i%2 else "科幻"], status="collect"), "movie")
+                for i in range(11)]
+        rows.append(dict(rows[0], date="2023", title="旧作"))
+        rows.append(dict(rows[0], status="wish", title="未完成"))
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(4500)
+            errors = []
+            view.on("pageerror", lambda err: errors.append(str(err)))
+            dest = Path(tmp)/"annual.html"
+            dest.write_text(start.build.annual(rows, ["movie"], [], True), encoding="utf-8")
+            view.goto(dest.as_uri())
+
+            def click(name):
+                view.get_by_role("button", name=name, exact=True).click()
+
+            click("年度评选")
+            self.assertEqual(view.locator(".pages button").count(), 1)
+            self.assertEqual(view.locator(".nominee").count(), 11)
+            for i in range(10):
+                view.locator(".nominee:enabled").first.click()
+            self.assertEqual(view.locator(".nominee:enabled").count(), 0)
+            self.assertEqual(view.locator(".pages button").count(), 3)
+            click("上移第 6 名")
+            self.assertIn("云朵F", view.locator(".ballot-row").nth(4).inner_text())
+            click("分类最爱")
+            click("动画片")
+            self.assertEqual(view.locator(".nominee").count(), 5)
+            self.assertEqual(view.get_by_label("奖项名称").input_value(), "我最喜欢的动画片")
+            view.locator(".nominee").first.click()
+            self.assertEqual(view.locator(".nominee:enabled").count(), 0)
+            click("科幻片")
+            for i in range(4):
+                view.get_by_label("奖项名称").fill("特别奖"+str(i))
+                view.locator(".nominee").nth(i).click()
+            click("朋友圈 1:1")
+            click("预览整套")
+            self.assertEqual(view.locator(".pages button").count(), 5)
+            with view.expect_download() as download:
+                click("下载整套 ZIP")
+            with zipfile.ZipFile(download.value.path()) as archive:
+                self.assertEqual(archive.namelist(), [f"{i:02}.png" for i in range(1,6)])
+                self.assertIsNone(archive.testzip())
+                for name in archive.namelist():
+                    self.assertEqual(archive.read(name)[16:24], (1080).to_bytes(4,"big")*2)
+            for year, pages in (("2023",1), ("2024",5)):
+                view.get_by_label("报告年份").select_option(year)
+                self.assertEqual(view.locator(".pages button").count(), pages)
+            click("移除第 1 名")
+            self.assertIn("年度精选", view.locator(".pages").inner_text())
+            view.once("dialog", lambda dialog: dialog.accept())
+            click("仅数字")
+            self.assertEqual(view.locator(".ballot-row").count(), 0)
+            self.assertEqual(view.locator(".pages button").count(), 1)
+            self.assertEqual(view.locator(".nominee:enabled").count(), 11)
+            click("单张海报")
+            self.assertIn("仅统计数字", view.locator(".proof-area").inner_text())
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_annual_prints_are_opt_in_offline_and_scoped(self):
         from playwright.sync_api import sync_playwright
 
@@ -277,7 +345,7 @@ class BrowserTests(unittest.TestCase):
             click("精选五星")
             self.assertTrue(art_present())
             self.assertIn("纸船A", view.evaluate("printed.splice(0)"))
-            self.assertIn("6 个作品名、1 张封面、5 张字卡", view.locator(".settings").inner_text())
+            self.assertIn("6 个作品名、1 张封面、5 张字卡", view.locator(".studio").inner_text())
             click("仅数字")
             self.assertEqual(view.evaluate("printed.splice(0)"), initial)
             self.assertFalse(art_present())
@@ -297,7 +365,7 @@ class BrowserTests(unittest.TestCase):
             view.get_by_label("图书", exact=True).uncheck()
             view.wait_for_selector(".export-bar button:enabled")
             self.assertFalse(art_present())
-            self.assertIn("4 个作品名", view.locator(".settings").inner_text())
+            self.assertIn("4 个作品名", view.locator(".studio").inner_text())
             click("经典票根")
             self.assertEqual(canvas.evaluate("c=>c.height"), 1440)
             click("杏桃粉")
@@ -307,7 +375,7 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(view.locator(".swatch[aria-pressed=true]").inner_text(), "杏桃粉")
             view.get_by_label("报告年份").select_option("2024")
             self.assertTrue(view.get_by_role("button", name="精选五星").is_disabled())
-            self.assertIn("仅统计数字", view.locator(".settings").inner_text())
+            self.assertIn("仅统计数字", view.locator(".studio").inner_text())
             self.assertEqual(errors, [])
             browser.close()
 

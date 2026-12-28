@@ -104,7 +104,7 @@ const printColors=[
   {label:'海盐蓝',ground:'#bad8fc',accent:'#126b72',ink:'#112e4b',marker:'#214cb2',paper:'#f8fcff',tint:'#8aebd0'},
   {label:'桃粉',ground:'#f2cec4',accent:'#aa3749',ink:'#3d2532',marker:'#ac4531',paper:'#fffdf5',tint:'#ffe490'}
 ];
-function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,highlights},layout,colors){
+function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,highlights,heading,folio},layout,colors){
   const c=canvas.getContext('2d'),h=canvas.height,sq=h===1080,collage=layout==='journal';
   const {ground,accent,ink,marker,paper:white,tint,pen}=colors;
   const ceramic=colors.finish==='porcelain',pencil=colors.finish==='pencil';
@@ -119,6 +119,7 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
   const barText=counts.map(r=>r.label+' '+r.count+' '+r.unit).join('   /   ');
   const additional=[stars!==null?'五星 '+stars+' 项':'',...tags].filter(Boolean).join('   ·   ');
   const cap=highlights?'五星私藏':'年度选集';
+  const headline=heading||'我的'+subject+'手账';
   const mark=[demo?'虚构演示':'',partial?'覆盖未核实':''].filter(Boolean).join(' · ');
   const pad=n=>String(n).padStart(2,'0');
   const rect=(x,y,w,d,color)=>{c.fillStyle=color;c.fillRect(x,y,w,d)};
@@ -235,8 +236,12 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
       c.drawImage(r.image,x+(w-width)/2,y+(d-height)/2,width,height);
     }else{
       rect(x,y,w,d,[ground,tint,white][i%3]);
-      type('Nº '+pad(i+1),x+w/2,y+d*.18,d*.084,mono,600,ink,w-12,'center');
-      type(r.title,x+w/2,y+d*.49,Math.min(46,d*.19),serif,800,ink,w-18,'center');
+      type(heading?r.label:'Nº '+pad(i+1),x+w/2,y+d*.18,d*.084,mono,600,ink,w-12,'center');
+      const chars=Array.from(r.title);
+      const lines=heading?Math.min(3,Math.ceil(chars.length/5)):1;
+      const step=Math.ceil(chars.length/lines);
+      for(let j=0;j<lines;j++)type(chars.slice(j*step,(j+1)*step).join(''),x+w/2,
+        y+d*(.49+(j-(lines-1)/2)*.15),Math.min(46,d*(lines>1?.13:.19)),serif,800,ink,w-18,'center');
       type('字 卡',x+w/2,y+d*.86,Math.min(22,d*.11),sans,500,ink,w-12,'center');
     }
   }
@@ -318,11 +323,11 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     });
     place(pencil?442:358,sq?83:102,.01,()=>{
       if(pencil)path('M5 37 Q226 27 407 33',lime,49);
-      type('我的'+subject+'手账',0,0,pencil?71:86,bold,700,pencil?ink:accent,pencil?423:523);
+      type(headline,0,0,pencil?71:86,bold,700,pencil?ink:accent,pencil?423:523);
       if(!pencil)path('M4 64 Q134 57 374 62 L510 60 M327 69 Q394 70 464 65',pen,3);
     });
     if(!ceramic&&!pencil)checks(912,sq?49:76,4,3,26,-.054,accent);
-    if(!names.length)return;
+    if(!names.length||heading)return;
     const width=928/counts.length;
     counts.forEach(({label,count,unit},i)=>{
       place(76+width*(i+.5),tallyY,i===1?.018:-.018,()=>{
@@ -338,6 +343,32 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
           ring(dot,0,22);
         }
         type(label+' '+count+' '+unit,ceramic?0:26,ceramic?-7:-3,55,bold,700,ceramic?accent:marker,w,'center');
+      });
+    });
+  }
+  // Two rows of prints; room for award names outside the cover, even in square format.
+  function albumArt(top,bottom){
+    const n=names.length,cols=n===5?3:Math.min(n,2),rows=Math.ceil(n/cols);
+    const cell=(bottom-top)/rows;
+    names.forEach((r,i)=>{
+      const row=Math.floor(i/cols),slots=Math.min(n-row*cols,cols);
+      const width=Math.min(960/slots,cell*1.22);
+      const x=540+((i%cols)-(slots-1)/2)*width,y=top+cell*(row+.5);
+      const w=Math.min(width*.72,(cell-124)*.73,438),d=w*1.36;
+      const font=collage?bold:serif;
+      place(x,y,collage?[-.044,.022,-.027,.034,-.035][i]:0,()=>{
+        const top=-d/2;
+        if(collage){
+          paper(-w/2-10,top-10,w+20,d+20,'#fff');
+          rect(-w/2,top,w,d,'#f5f4eb');
+        }else rect(-w/2-10,top-5,w+20,d+10,ink);
+        printArt(r,-w/2,top,w,d,r.rank-1);
+        const label=r.prize||'No. '+pad(r.rank);
+        const strip=r.prize?width*.91:128;
+        if(collage)tape(0,top-15,-.02,strip,pencil?(i%2?lime:blue):ground);
+        else rect(-strip/2,top-36,strip,38,ground);
+        type(label,0,top-18,32,r.prize?font:mono,700,ink,strip-14,'center');
+        type(r.title,0,d/2+33,Math.min(42,width*.108),font,700,ink,width-12,'center');
       });
     });
   }
@@ -363,12 +394,14 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
         type(year,0,0,139,brush,500,ink,275);
       });
       place(379,sq?89:120,.012,()=>{
-        type('我的'+subject+'手账',0,0,86,bold,700,ink,550);
+        type(headline,0,0,86,bold,700,ink,550);
         path('M4 66 Q205 55 507 68 Q297 58 127 72',accent,4);
       });
       spark(947,54,48,ground);
     }
-    if(names.length&&!pen){
+    if(heading){
+      albumArt(sq?175:225,h-122);
+    }else if(names.length&&!pen){
       place(550,tallyY,-.012,()=>{
         rect(-465,-35,930,70,ground);
         type(barText,0,0,46,hand,700,ink,882,'center');
@@ -376,14 +409,16 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     }else if(!names.length)type('A year in stories',540,tallyY,53,brush,500,pen?marker:accent,800,'center');
     const foot=h-77,base=foot-(additional?85:27)-(pen?17:0),end=base-(months?(sq?142:198):0);
     const start=tallyY+(sq?52:76);
-    if(names.length)montage(start,end);
-    else figures(start+25,end-start-70);
+    if(!heading){
+      if(names.length)montage(start,end);
+      else figures(start+25,end-start-70);
+    }
     if(months)chart(end+37,base-51,accent,ink);
     if(additional){
       rect(101,base+6,878,42,tint);
       type(additional,540,base+28,32,hand,600,ink,864,'center');
     }
-    const caption=names.length?cap+'  /  '+pad(names.length):'全年合计  /  '+total+' 项';
+    const caption=folio?'PAGE  '+folio:names.length?cap+'  /  '+pad(names.length):'全年合计  /  '+total+' 项';
     if(ceramic){
       checks(-9,h-30,38,1,30,0,ground,tint);
       type(caption,80,foot,36,bold,600,accent,388);
@@ -400,17 +435,18 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     const line=sq?221:276;
     rect(0,0,1080,line,accent);
     type(year,43,line*.5,line*.95,serif,700,pen?white:ground,565);
-    type('年度'+subject,1017,line*.39,74,serif,800,white,392,'right');
+    type(heading||'年度'+subject,1017,line*.39,74,serif,800,white,392,'right');
     type('THE ANNUAL ISSUE',1015,line*.74,29,mono,600,ground,375,'right');
     const band=sq?92:109;
     rect(52,line,976,band,pen?white:ground);
-    if(pen&&counts.length<3)checks(302,line+band*.32,4,2,band*.18,0,pencil||ceramic?blue:marker,pencil||ceramic?lime:null);
+    if(pen&&counts.length<3&&!heading)checks(302,line+band*.32,4,2,band*.18,0,pencil||ceramic?blue:marker,pencil||ceramic?lime:null);
     rect(52,line+band,976,3,ink);
-    type(names.length?cap:'年终特刊',70,line+band/2,41,serif,800,pen?marker:ink,215);
+    type(heading?'个人评选':names.length?cap:'年终特刊',70,line+band/2,41,serif,800,pen?marker:ink,215);
     type(names.length?barText:'全年合计  '+total+' 项',1004,line+band/2,41,sans,600,ink,695,'right');
     const base=h-(additional?157:95),end=base-(months?(sq?146:214):12);
     const top=line+band+18;
-    if(names.length){
+    if(heading)albumArt(top,end);
+    else if(names.length){
       const cols=names.length===4?2:Math.min(3,names.length),lines=Math.ceil(names.length/cols);
       const section=(end-top)/lines;
       names.forEach((r,i)=>{
@@ -430,7 +466,7 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     rect(52,base,976,3,ink);
     if(additional)type(additional,54,base+42,33,serif,600,ink,970);
     rect(0,h-77,1080,77,pen?marker:accent);
-    type('VOL. '+year+'   /   01 – 12',53,h-38,26,mono,600,pen?white:ground,437);
+    type(folio?'PAGE  '+folio:'VOL. '+year+'   /   01 – 12',53,h-38,26,mono,600,pen?white:ground,437);
     type(mark||'A YEAR IN STORIES',1020,h-38,26,mono,600,white,480,'right');
   }
   if(collage)journal();else press();
