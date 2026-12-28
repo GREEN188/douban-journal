@@ -222,6 +222,85 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_annual_prints_are_opt_in_offline_and_scoped(self):
+        from playwright.sync_api import sync_playwright
+
+        kinds = list(start.build.KINDS)
+        rows = [start.build.normalize(dict(title="纸船"+chr(65+i), rating=5 if i < 6 else 3,
+                                           date="2025-04-01", tags=["虚构"], status="collect"), kinds[i % 3])
+                for i in range(7)]
+        rows.append(dict(rows[0], date="2024", title="去年的纸船", stars=4))
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(5000)
+            rows[0]["cover"] = view.evaluate("""() => {
+                const c=document.createElement('canvas');
+                const ctx=c.getContext('2d');ctx.fillStyle='#f000be';ctx.fillRect(0,0,300,150);
+                return c.toDataURL();
+            }""")
+            rows[1]["cover"] = "https://example.invalid/private.jpg"
+            rows[2]["cover"] = "data:image/jpeg;base64,AAAA"
+            page = start.build.annual(rows, kinds, [], False)
+            self.assertNotIn(rows[1]["cover"], page)
+            path = Path(tmp)/"annual.html"
+            path.write_text(page, encoding="utf-8")
+            errors = []
+            view.on("pageerror", lambda err: errors.append(str(err)))
+            view.add_init_script("""{
+                const proto=CanvasRenderingContext2D.prototype, write=proto.fillText;
+                window.printed=[];
+                proto.fillText=function(text,...args){
+                    window.printed.push(String(text));return write.call(this,text,...args);
+                };
+            }""")
+            view.goto(path.as_uri())
+            canvas = view.locator("canvas.ticket")
+            def click(name):
+                view.get_by_role("button", name=name, exact=True).click()
+                view.wait_for_selector(".export-bar button:enabled")
+            def art_present():
+                return canvas.evaluate("""c => {
+                    const ctx=c.getContext('2d'),p=ctx.getImageData(0,0,c.width,c.height).data;
+                    for(let i=0;i<p.length;i+=40)if(p[i]>220&&p[i+1]<20&&p[i+2]>165)return true;
+                    return false;
+                }""")
+            self.assertEqual(view.locator(".strip-art").count(), 1)
+            click("下一项图书")
+            self.assertIn("纸船D", view.locator(".strip.book").inner_text())
+            click("制作分享海报")
+            initial = view.evaluate("printed.splice(0)")
+            self.assertFalse(any("纸船" in s for s in initial))
+            self.assertFalse(art_present())
+            click("精选五星")
+            self.assertTrue(art_present())
+            self.assertIn("纸船A", view.evaluate("printed.splice(0)"))
+            self.assertIn("6 个作品名、1 张封面、5 张字卡", view.locator(".settings").inner_text())
+            click("仅数字")
+            self.assertEqual(view.evaluate("printed.splice(0)"), initial)
+            self.assertFalse(art_present())
+            click("精选五星")
+            click("朋友圈 1:1")
+            click("年度画刊")
+            self.assertTrue(art_present())
+            self.assertEqual(canvas.evaluate("c=>[c.width,c.height]"), [1080,1080])
+            for width in (320,390,720,1280):
+                view.set_viewport_size(dict(width=width, height=800))
+                self.assertLessEqual(view.evaluate("document.documentElement.scrollWidth"), width)
+            view.get_by_label("图书", exact=True).uncheck()
+            view.wait_for_selector(".export-bar button:enabled")
+            self.assertFalse(art_present())
+            self.assertIn("4 个作品名", view.locator(".settings").inner_text())
+            click("经典票根")
+            self.assertEqual(canvas.evaluate("c=>c.height"), 1440)
+            view.get_by_label("报告年份").select_option("2024")
+            self.assertTrue(view.get_by_role("button", name="精选五星").is_disabled())
+            self.assertIn("仅统计数字", view.locator(".settings").inner_text())
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_five_star_anchors_are_not_recommended_again(self):
         from playwright.sync_api import sync_playwright
 

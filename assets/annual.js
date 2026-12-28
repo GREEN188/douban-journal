@@ -91,10 +91,31 @@ function favorites(rows) {
   const section=div('best',div('subhead',title('年度高分作品'),small(summary)));
   const shelf=div('highlights');
   for (const k of kinds){
-    const best=sorted.find(r=>r.kind===k&&r.stars>=4);
-    const strip=div('strip '+k,div('strip-head',icon(glyph[k]),labels[k][0],small(best?best.date:'')));
-    strip.append(node('h3','',best?best.title:'暂无四星以上作品'));
-    if(best)strip.append(div('stars','★'.repeat(best.stars),small(best.tags.slice(0,2).join(' / '))));
+    const picks=sorted.filter(r=>r.kind===k&&r.stars>=4);
+    const date=small(''),strip=div('strip '+k,div('strip-head',icon(glyph[k]),labels[k][0],date));
+    const detail=div('strip-body'),counter=small('');
+    let idx=0;
+    function show(step){
+      idx=(idx+step+picks.length)%picks.length;
+      const best=picks[idx];
+      date.textContent=best.date;counter.textContent=(idx+1)+' / '+picks.length;
+      detail.replaceChildren();
+      if(best.cover){
+        const art=node('img','strip-art');art.alt='';art.onerror=()=>art.remove();art.src=best.cover;
+        detail.append(art);
+      }
+      detail.append(div('',node('h3','',best.title),div('stars','★'.repeat(best.stars),small(best.tags.slice(0,2).join(' / ')))));
+    }
+    strip.append(detail);
+    if(picks.length)show(0);
+    else detail.append(node('h3','','暂无四星以上作品'));
+    if(picks.length>1){
+      const flip=(step,name,id)=>{
+        const btn=action('',id,()=>show(step));
+        btn.title=name+labels[k][0];btn.setAttribute('aria-label',btn.title);return btn;
+      };
+      strip.append(div('strip-nav',flip(-1,'上一项','chevron-left'),counter,flip(1,'下一项','chevron-right')));
+    }
     shelf.append(strip);
   }
   section.append(shelf);
@@ -118,72 +139,157 @@ function catalog(rows) {
   index.ontoggle=()=>{if(index.open)filter()};
   return index;
 }
-function studio(year,rows,ranking,monthly){
+// Keep the private catalog out of the renderer. Only explicit selections get a caption or art.
+function studio(year,rows){
   const canvas=node('canvas','ticket');
-  canvas.width=1080;canvas.height=1440;canvas.setAttribute('aria-label',year+' 年社交分享海报预览');
-  const selected=new Set(kinds), chosen=new Map();
-  let includeMonths=true,includeStars=false,includeTags=false;
+  canvas.setAttribute('aria-label',year+' 年分享海报预览');
+  const selected=new Set(kinds), short=r=>r.title.split(' / ')[0].split(' : ')[0];
+  const indexOf=new Map(rows.map((r,i)=>[r,String(i)]));
   const active=()=>rows.filter(r=>selected.has(r.kind));
-  const preview=div('proof',canvas);
-  const caption=small('');
+  const preview=div('proof',canvas),caption=small(''),size=small('');
   caption.setAttribute('aria-live','polite');
-  const paletteRow=div('swatches');
-  const controls=div('settings',node('em','','Postcard'),node('h2','',year+' 年分享海报'),small('仅供本机预览 · 只分享导出的图片'));
-  const media=div('option-row'),extras=div('option-row'),works=div('choices');
-  const toggleTags=checkbox('前三个标签',false,v=>{includeTags=v;draw()});
-  const monthlyToggle=checkbox('每月合计',true,v=>{includeMonths=v;draw()});
-  const starToggle=checkbox('五星数量',false,v=>{includeStars=v;draw()});
-  extras.append(monthlyToggle,starToggle,toggleTags);
-  function draw(){
-    const scope=active();
-    const names=kinds.filter(k=>selected.has(k)&&chosen.has(k)).map(k=>({label:labels[k][0],title:chosen.get(k)}));
-    const counts=kinds.filter(k=>selected.has(k)).map(kind=>({kind,label:labels[kind][1],unit:labels[kind][4],count:count(scope,kind)}));
-    const months=includeMonths&&scope.some(r=>r.date.length>=7)?range.map(m=>byMonth(scope,m).length):null;
-    const stars=includeStars?scope.filter(r=>r.stars===5).length:null;
-    const tags=includeTags?frequency(scope).slice(0,3).map(t=>t[0]):[];
-    const missingMonth=scope.some(r=>r.date.length<7);
-    drawTicket(canvas,{year,counts,months,names,tags,stars,demo,partial:partial.some(k=>selected.has(k))||missingMonth&&!!months},palettes[palette]);
-    caption.textContent=(names.length||tags.length?'含 '+names.length+' 个作品名、'+tags.length+' 个标签，请核对后再分享。':'仅数字，无标题、标签或个人信息字段。');
-    for(const input of media.querySelectorAll('input'))input.disabled=selected.size===1&&input.checked;
-    for(const btn of paletteRow.children)btn.setAttribute('aria-pressed',String(btn.title===palette));
-    for(const choice of works.children)choice.hidden=!selected.has(choice.dataset.kind);
+  const controls=div('settings'),media=div('option-row'),extras=div('option-row');
+  const works=div('choices'),custom=div('selection'),paletteRow=div('swatches');
+  let layout='journal',square=false,chosen=[],highlights=false,version=0;
+  const classic=new Map();
+  const download=action('下载 PNG','download',()=>{
+    const link=node('a','');
+    link.href=canvas.toDataURL('image/png');
+    link.download=['douban',year,layout,canvas.height===1080?'1x1':'3x4',...(demo?['demo']:[])].join('-')+'.png';
+    link.click();
+  },'primary');
+  const actions=div('export-bar',download,size);
+  const toggles={};
+  for(const [key,name,on] of [['months','每月合计',true],['stars','五星数量',false],['tags','前三个标签',false]]){
+    const toggle=checkbox(name,on,()=>draw());
+    extras.append(toggle);toggles[key]=toggle.firstChild;
   }
+  function segments(label,options,choose){
+    const row=div('segments');row.setAttribute('role','group');row.ariaLabel=label;
+    for(const [value,name] of options){
+      const btn=node('button','',name);
+      btn.type='button';btn.dataset.value=value;btn.onclick=()=>choose(value);row.append(btn);
+    }
+    return row;
+  }
+  const styles=segments('版式',[['journal','手账拼贴'],['press','年度画刊'],['classic','经典票根']],v=>{
+    layout=v;draw();
+  });
+  const ratios=segments('尺寸',[['portrait','小红书 3:4'],['square','朋友圈 1:1']],v=>{
+    square=v==='square';draw();
+  });
   for(const [name,colors] of Object.entries(palettes)){
     const sample=node('button','swatch',name);
     sample.title=name;sample.style.setProperty('--color',colors.ground);
     sample.onclick=()=>{palette=name;draw()};paletteRow.append(sample);
   }
+  function options(pool){
+    return pool.map(r=>[indexOf.get(r),labels[r.kind][0]+' · '+short(r)+(r.stars===5?' ★':'')+(r.cover?'':' · 字卡')]);
+  }
+  function fields(){
+    const choices=options(active());
+    custom.replaceChildren();
+    for(let i=0;i<6;i++){
+      const menu=selector('海报作品 '+(i+1),[['','不展示'],...choices],v=>{
+        chosen[i]=v===''?null:rows[Number(v)];highlights=false;
+        syncMenus();draw();
+      });
+      menu.value=chosen[i]?indexOf.get(chosen[i]):'';
+      custom.append(node('label','slot',small('0'+(i+1)),menu));
+    }
+    syncMenus();
+  }
+  function syncMenus(){
+    custom.querySelectorAll('select').forEach((el,i)=>{
+      for(const o of el.options)o.disabled=o.value!==''&&chosen.includes(rows[Number(o.value)])&&chosen[i]!==rows[Number(o.value)];
+    });
+  }
+  const auto=action('精选五星','star',()=>{
+    // Interleave media and prefer dated favorites with local artwork.
+    const groups=[...selected].map(k=>rows.filter(r=>r.kind===k&&r.stars===5));
+    chosen=[];
+    for(const withCover of [true,false]){
+      const queues=groups.map(g=>g.filter(r=>!!r.cover===withCover));
+      while(chosen.length<6&&queues.some(q=>q.length)){
+        for(const q of queues)if(q.length&&chosen.length<6)chosen.push(q.shift());
+      }
+    }
+    highlights=true;fields();draw();
+  });
+  const reset=action('仅数字','refresh-cw',()=>{
+    chosen=[];highlights=false;classic.clear();
+    works.querySelectorAll('select').forEach(el=>el.value='');
+    toggles.tags.checked=toggles.stars.checked=false;fields();draw();
+  });
+  const subhead=div('work-head',node('h3','','分享作品'),auto,reset);
   for(const k of kinds){
     const titles=rows.filter(r=>r.kind===k);
     media.append(checkbox(labels[k][0],true,enabled=>{
       if(enabled)selected.add(k);
       else {
-        selected.delete(k);chosen.delete(k);
+        selected.delete(k);classic.delete(k);
         works.querySelector('[data-kind="'+k+'"] select').value='';
+        chosen=chosen.filter(r=>r&&r.kind!==k);
       }
-      // A different mix can introduce different tags. Require a fresh opt-in.
-      includeTags=false;toggleTags.firstChild.checked=false;
-      toggleTags.hidden=!frequency(active()).length;
-      monthlyToggle.hidden=!active().some(r=>r.date.length>=7);
-      draw();
+      toggles.tags.checked=false;fields();draw();
     }));
     const menu=selector(labels[k][0]+'作品名',[['','不展示作品名'],...titles.map((r,i)=>[String(i),r.title])],v=>{
-      if(v==='')chosen.delete(k);else chosen.set(k,titles[Number(v)].title);draw();
+      if(v==='')classic.delete(k);else classic.set(k,titles[Number(v)]);draw();
     });
     menu.disabled=!titles.length;
     const choice=node('label','',labels[k][0],menu);choice.dataset.kind=k;works.append(choice);
   }
-  toggleTags.hidden=!ranking.length;monthlyToggle.hidden=!monthly.some(Boolean);
-  const download=action('下载 PNG','download',()=>{
-    const link=node('a','');
-    link.href=canvas.toDataURL('image/png');
-    link.download='douban-'+year+(demo?'-demo':'')+'.png';
-    link.click();
-  },'primary');
-  controls.append(paletteRow,node('h3','','统计范围'),media,extras,node('h3','','我想分享的作品'),works,
-    caption,div('actions',download,small('1080 × 1440 px')));
-  social.replaceChildren(controls,preview);
-  draw();
+  const loaded=new Map();
+  function artwork(r){
+    if(!r.cover)return null;
+    if(!loaded.has(r)){
+      const img=new Image();img.src=r.cover;
+      loaded.set(r,img.decode().then(()=>img,()=>null));
+    }
+    return loaded.get(r);
+  }
+  async function draw(){
+    const request=++version;
+    const scope=active(),ticket=layout==='classic';
+    const worksToShow=ticket?kinds.filter(k=>classic.has(k)).map(k=>classic.get(k)):chosen.filter(Boolean);
+    const counts=kinds.filter(k=>selected.has(k)).map(kind=>({kind,label:labels[kind][1],unit:labels[kind][4],count:count(scope,kind)}));
+    const hasMonths=scope.some(r=>r.date.length>=7);
+    const months=toggles.months.checked&&hasMonths?range.map(m=>byMonth(scope,m).length):null;
+    const stars=toggles.stars.checked?scope.filter(r=>r.stars===5).length:null;
+    const topics=frequency(scope);
+    const tags=toggles.tags.checked?topics.slice(0,3).map(t=>t[0]):[];
+    const incomplete=partial.some(k=>selected.has(k))||!!months&&scope.some(r=>r.date.length<7);
+    for(const input of media.querySelectorAll('input'))input.disabled=selected.size===1&&input.checked;
+    for(const btn of styles.children)btn.setAttribute('aria-pressed',btn.dataset.value===layout);
+    for(const btn of ratios.children)btn.setAttribute('aria-pressed',btn.dataset.value===(square?'square':'portrait'));
+    for(const choice of works.children)choice.hidden=!selected.has(choice.dataset.kind);
+    toggles.tags.parentNode.hidden=!topics.length;toggles.months.parentNode.hidden=!hasMonths;
+    ratios.hidden=custom.hidden=auto.hidden=ticket;works.hidden=!ticket;
+    auto.disabled=!scope.some(r=>r.stars===5);
+    paletteRow.querySelectorAll('button').forEach((btn,i)=>{
+      const {ground,accent,label}=printColors[i];
+      btn.style.setProperty('--color',ticket?Object.values(palettes)[i].ground:'linear-gradient(135deg,'+ground+' 50%,'+accent+' 50%)');
+      btn.title=btn.textContent=ticket?Object.keys(palettes)[i]:label;
+      btn.setAttribute('aria-pressed',Object.keys(palettes)[i]===palette);
+    });
+    download.disabled=true;canvas.style.visibility='hidden';
+    const images=ticket?[]:await Promise.all(worksToShow.map(artwork));
+    if(request!==version)return;
+    const names=worksToShow.map((r,i)=>({label:labels[r.kind][0],title:ticket?r.title:short(r),image:images[i]}));
+    const data={year,counts,months,names,stars,tags,demo,partial:incomplete,highlights:!ticket&&highlights&&names.length>0};
+    canvas.width=1080;canvas.height=!ticket&&square?1080:1440;
+    if(ticket)drawTicket(canvas,data,palettes[palette]);
+    else drawPrint(canvas,data,layout,printColors[Object.keys(palettes).indexOf(palette)]);
+    const covers=images.filter(Boolean).length;
+    const summary=[names.length&&names.length+' 个作品名',covers&&covers+' 张封面',!ticket&&names.length>covers&&(names.length-covers)+' 张字卡',tags.length&&tags.length+' 个标签'].filter(Boolean);
+    caption.textContent=summary.length?'含 '+summary.join('、')+' · 不含短评':'仅统计数字 · 不含作品名和短评';
+    size.textContent=canvas.width+' × '+canvas.height+' px';
+    canvas.style.visibility='';download.disabled=false;
+  }
+  const tool=div('studio-title',title(year+' 年分享海报'),node('em','','The Print Shop'));
+  controls.append(styles,ratios,paletteRow,node('h3','','统计范围'),media,extras,subhead,custom,works,caption,actions);
+  social.replaceChildren(tool,preview,controls);
+  fields();draw();
 }
 function render(year) {
   const rows=byYear(year).sort((a,b)=>b.date.localeCompare(a.date)),prev=byYear(year-1);
@@ -193,7 +299,8 @@ function render(year) {
   const active=monthly.filter(Boolean).length,peak=Math.max(...monthly);
   const chapters=monthly.flatMap((n,i)=>n===peak?[i+1]:[]);
   const missing=rows.length-monthly.reduce((a,b)=>a+b,0);
-  const heading=div('banner',node('strong','year-no',String(year)),div('',node('h1','','我的书影音年报'),node('em','','A year in stories')),
+  const subject=kinds.length===1?{book:'阅读',movie:'观影',music:'音乐'}[kinds[0]]:kinds.map(k=>({book:'书',movie:'影',music:'音'})[k]).join('');
+  const heading=div('banner',node('strong','year-no',String(year)),div('',node('h1','','我的'+subject+'年报'),node('em','','A year in stories')),
     div('seal',demo?'虚构演示':'私人年报',small('共 '+rows.length+' 项')));
   const stats=div('ribbon');
   for(const k of kinds){
@@ -209,7 +316,8 @@ function render(year) {
   if(unknown)notes.push('另有 '+unknown+' 项缺年份，未计入');
   reportView.replaceChildren(heading,stats,div('annual-spread',monthlyChart(series),topGenres(rows,ranking)),
     node('p','insight',summary),favorites(rows),catalog(rows),node('footer','',notes.join(' · ')+' · 私人版，含作品明细'));
-  studio(year,rows,ranking,monthly);
+  studio(year,rows);
 }
 main.style.setProperty('--media',kinds.length);
 render(initial);
+if(location.hash==='#social')social.scrollIntoView();

@@ -634,9 +634,18 @@ def aggregate(rows, kinds):
 
 
 def annual(rows, kinds, uncertain, is_demo, year=None):
-    # Only dated completions belong in the private retrospective. No keys, covers or wish lists.
+    # Only dated completions belong in the private retrospective. Never fetch artwork.
     completed = [r for r in rows if r["status"] == "collect"]
-    items = [{k:r[k] for k in ("kind", "date", "title", "tags", "stars")} for r in completed if r["date"]]
+    items = []
+    for row in completed:
+        if not row["date"]:
+            continue
+        item = {k:row[k] for k in ("kind", "date", "title", "tags", "stars")}
+        art = row.get("cover")
+        if (isinstance(art, str) and len(art) < 1_334_000 and
+                re.fullmatch(r"data:image/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}", art)):
+            item["cover"] = art
+        items.append(item)
     years = sorted({int(item["date"][:4]) for item in items}, reverse=True)
     if year is not None and year not in years:
         raise ValueError("所选年份没有带日期的已完成记录。可用年份：" + (", ".join(map(str, years)) or "无"))
@@ -646,7 +655,8 @@ def annual(rows, kinds, uncertain, is_demo, year=None):
     payload = dict(items=items, years=years, initial=year or years[0], kinds=kinds, labels=KINDS,
                    unknown=len(completed)-len(items), partial=uncertain, demo=is_demo,
                    icons={k:base64.b64encode(icons[k].encode()).decode() for k in
-                          ("printer","download","book-open","film","music-2","chevron-down")})
+                          ("printer","download","book-open","film","music-2","chevron-down",
+                           "chevron-left","chevron-right","star","refresh-cw")})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     js = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("ticket.js","annual.js"))
     return document("书影音年度报告 · 私人版",
