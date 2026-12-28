@@ -37,7 +37,7 @@ const palettes={
   '薄荷绿':{ink:'#164946',ground:'#8ec7b9',paper:'#fefff6',accent:'#1c736d',
     fills:{book:'#bce2d0',movie:'#ffda9f',music:'#b7d6ef'}}
 };
-let palette=Object.keys(palettes)[0];
+let ticketColor=Object.keys(palettes)[0],printColor=printColors[0];
 const yearMenu=selector('报告年份',years.map(y=>[y,y+' 年']),v=>render(Number(v)));
 yearMenu.value=String(initial);
 const reportView=div('report-view');
@@ -155,7 +155,8 @@ function studio(year,rows){
   const download=action('下载 PNG','download',()=>{
     const link=node('a','');
     link.href=canvas.toDataURL('image/png');
-    link.download=['douban',year,layout,canvas.height===1080?'1x1':'3x4',...(demo?['demo']:[])].join('-')+'.png';
+    const color=layout==='classic'?ticketColor:printColor.label;
+    link.download=['douban',year,layout,color,canvas.height===1080?'1x1':'3x4',...(demo?['demo']:[])].join('-')+'.png';
     link.click();
   },'primary');
   const actions=div('export-bar',download,size);
@@ -178,10 +179,21 @@ function studio(year,rows){
   const ratios=segments('尺寸',[['portrait','小红书 3:4'],['square','朋友圈 1:1']],v=>{
     square=v==='square';draw();
   });
-  for(const [name,colors] of Object.entries(palettes)){
-    const sample=node('button','swatch',name);
-    sample.title=name;sample.style.setProperty('--color',colors.ground);
-    sample.onclick=()=>{palette=name;draw()};paletteRow.append(sample);
+  function swatches(ticket){
+    const options=ticket?Object.entries(palettes).map(([label,p])=>({label,ground:p.ground})):printColors;
+    if(paletteRow.dataset.layout!==layout){
+      paletteRow.dataset.layout=layout;
+      paletteRow.replaceChildren();
+      for(const color of options){
+        const {label,ground,accent,marker}=color;
+        const sample=node('button','swatch',label);
+        const [a,b]=color.finish==='pencil'?[color.tint,ground]:[color.pen&&!color.finish?marker:ground,accent];
+        sample.style.setProperty('--color',ticket?ground:'linear-gradient(135deg,'+a+' 50%,'+b+' 50%)');
+        sample.onclick=()=>{if(ticket)ticketColor=label;else printColor=color;draw()};
+        paletteRow.append(sample);
+      }
+    }
+    for(const btn of paletteRow.children)btn.setAttribute('aria-pressed',btn.textContent===(ticket?ticketColor:printColor.label));
   }
   function options(pool){
     return pool.map(r=>[indexOf.get(r),labels[r.kind][0]+' · '+short(r)+(r.stars===5?' ★':'')+(r.cover?'':' · 字卡')]);
@@ -266,20 +278,15 @@ function studio(year,rows){
     toggles.tags.parentNode.hidden=!topics.length;toggles.months.parentNode.hidden=!hasMonths;
     ratios.hidden=custom.hidden=auto.hidden=ticket;works.hidden=!ticket;
     auto.disabled=!scope.some(r=>r.stars===5);
-    paletteRow.querySelectorAll('button').forEach((btn,i)=>{
-      const {ground,accent,label}=printColors[i];
-      btn.style.setProperty('--color',ticket?Object.values(palettes)[i].ground:'linear-gradient(135deg,'+ground+' 50%,'+accent+' 50%)');
-      btn.title=btn.textContent=ticket?Object.keys(palettes)[i]:label;
-      btn.setAttribute('aria-pressed',Object.keys(palettes)[i]===palette);
-    });
+    swatches(ticket);
     download.disabled=true;canvas.style.visibility='hidden';
     const images=ticket?[]:await Promise.all(worksToShow.map(artwork));
     if(request!==version)return;
     const names=worksToShow.map((r,i)=>({label:labels[r.kind][0],title:ticket?r.title:short(r),image:images[i]}));
     const data={year,counts,months,names,stars,tags,demo,partial:incomplete,highlights:!ticket&&highlights&&names.length>0};
     canvas.width=1080;canvas.height=!ticket&&square?1080:1440;
-    if(ticket)drawTicket(canvas,data,palettes[palette]);
-    else drawPrint(canvas,data,layout,printColors[Object.keys(palettes).indexOf(palette)]);
+    if(ticket)drawTicket(canvas,data,palettes[ticketColor]);
+    else drawPrint(canvas,data,layout,printColor);
     const covers=images.filter(Boolean).length;
     const summary=[names.length&&names.length+' 个作品名',covers&&covers+' 张封面',!ticket&&names.length>covers&&(names.length-covers)+' 张字卡',tags.length&&tags.length+' 个标签'].filter(Boolean);
     caption.textContent=summary.length?'含 '+summary.join('、')+' · 不含短评':'仅统计数字 · 不含作品名和短评';

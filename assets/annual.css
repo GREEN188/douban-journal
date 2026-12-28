@@ -1,17 +1,21 @@
-#annual{max-width:1100px;--ink:#173960}
-#annual .book{--bar:#50c6b1;--mat:#d6f6ed;--label:#105f59}
-#annual .movie{--bar:#548cdb;--mat:#e0eeff;--label:#224e8e}
+#annual{max-width:1100px;--ink:#1c307b;--pen:#2841ad;--leaf:#597530}
+#annual .book{--bar:var(--leaf);--mat:#eef4dc;--label:#405b1c}
+#annual .movie{--bar:var(--pen);--mat:#e9f0ff;--label:#20378c}
 #annual .music{--bar:#9890d7;--mat:#efecfe;--label:#484478}
 #annual :is(.report-bar,.banner,.tally,.subhead,.legend,.strip-head,.stars,.check,.option-row,.swatches,.swatch,.choices label){
   display:flex;align-items:center;gap:12px
 }
 #annual .report-bar{padding:16px 0;border-bottom:1px solid;gap:18px}
 .report-bar>small{margin-right:auto}
-#annual .primary{margin:0;border:0}
+#annual .primary{margin:0;border:0;background:var(--pen)}
+#annual .primary:hover{background:#1c307b}
 #annual .banner{padding:30px 28px;gap:28px;background-image:linear-gradient(#94b3c530 1px,transparent 1px),linear-gradient(90deg,#94b3c530 1px,transparent 1px);background-size:22px 22px}
-.year-no{font:normal 96px/1 Georgia,serif;color:#1d52ad;background:linear-gradient(transparent 72%,#a2ebd9 72% 91%,transparent 91%);transform:rotate(-2deg)}
+.year-no{font:normal 96px/1 "Caveat Brush",Georgia,serif;color:var(--pen);text-shadow:3px 3px #abd8f1;transform:rotate(-2deg)}
 .banner h1{font-size:36px}
-.seal{margin-left:auto;padding:10px 16px;border:3px double;transform:rotate(4deg);font:600 20px/1.6 var(--serif);color:#13766a;text-align:center}
+.seal{margin-left:auto;padding:10px 16px;border:3px double;transform:rotate(4deg);font:600 20px/1.6 var(--serif);color:var(--leaf);text-align:center}
+.banner h1,.studio-title h2{color:var(--pen);font-family:"Zhupipi Hand","Kaiti SC",var(--serif)}
+#annual .banner em,#annual .studio-title em{color:var(--leaf)}
+.studio-title:after{content:'';width:60px;height:30px;background:repeating-conic-gradient(var(--pen) 0 25%,transparent 0 50%) 0 0/30px 30px;transform:rotate(-3deg)}
 .seal small{display:block;border-top:1px dashed;color:inherit;font:14px/1.75 Georgia,serif}
 .ribbon,.highlights{display:grid;grid-template-columns:repeat(var(--media),1fr)}
 .ribbon{border-block:1px solid}
@@ -22,7 +26,7 @@
 .annual-spread{display:grid;grid-template-columns:2.1fr 1fr;gap:36px;margin-top:28px}
 #annual .subhead{border-bottom:1px solid;justify-content:space-between;min-height:50px;flex-wrap:wrap;gap:6px;padding:6px 0}
 .subhead h2{font-size:24px;background:linear-gradient(transparent 57%,#daedef 57% 90%,transparent 90%)}
-.genres .subhead h2{background:linear-gradient(transparent 57%,#bef5e6 57% 90%,transparent 90%)}
+.genres .subhead h2{background:linear-gradient(transparent 57%,#dbeab9 57% 90%,transparent 90%)}
 .best .subhead h2{background:linear-gradient(transparent 57%,#cde4fc 57% 90%,transparent 90%)}
 .key{font-size:13px;white-space:nowrap}
 .key:before{content:'';display:inline-block;width:10px;height:10px;margin-right:5px;background:var(--bar)}
@@ -36,11 +40,10 @@
 .rank span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .rank b{text-align:right;font:19px Georgia,serif}
 .track{background:#f1f4f1}
-.track i{display:block;height:10px;background:#89b9d6}
-.rank:nth-of-type(3n) i{background:#63cdbb}
-.rank:nth-of-type(3n+1) i{background:#6293d4}
+.track i{display:block;height:10px;background:var(--pen)}
+.rank:nth-of-type(odd) i{background:var(--leaf)}
 .empty{padding-top:15px;color:var(--muted)}
-.insight{background:#ecf5fb;padding:10px 16px;margin:20px 0;border-left:3px solid #80b5d1}
+.insight{background:#f1f6e5;padding:10px 16px;margin:20px 0;border-left:3px solid var(--leaf)}
 .highlights{gap:18px;margin-top:16px}
 .strip{padding:16px 20px;background-color:var(--mat);border-top:4px solid var(--bar);position:relative;display:flex;flex-direction:column}
 .strip-body,.strip-nav{display:flex;align-items:center;gap:18px}
@@ -69,14 +72,14 @@
 .segments{display:flex;gap:4px;margin-bottom:10px;background:#edf2f2;border-radius:6px;padding:4px}
 .segments button{flex:1;font-weight:600;border:0;min-height:41px;background:none;padding:5px;font-size:14px}
 .segments button:hover{background:#ffffffa8}
-.segments button[aria-pressed=true]{color:white;background:var(--ink)}
+.segments button[aria-pressed=true]{color:white;background:var(--pen)}
 #annual .swatches{flex-wrap:wrap;gap:6px;margin-top:12px}
 #annual .swatch{gap:6px;font-size:14px;min-height:40px;border-color:transparent}
 .swatch:before{content:'';width:18px;height:18px;background:var(--color);border-radius:50%}
 #annual .swatch[aria-pressed=true]{border-color:var(--ink);background:white}
 #annual .option-row{flex-wrap:wrap;gap:0 18px}
 #annual .check{min-height:42px;gap:6px;cursor:pointer}
-.check input{width:17px;height:17px;accent-color:#235676;margin:0}
+.check input{width:17px;height:17px;accent-color:var(--leaf);margin:0}
 .choices{margin:16px 0}
 .choices label{margin-top:10px}
 .choices select{flex:1;max-width:100%}
@@ -98,6 +101,7 @@
 @media(max-width:700px){
   .studio-title{justify-content:center;flex-wrap:wrap;gap:2px 10px}
   .studio-title em{font-size:18px}
+  .studio-title:after{display:none}
   .studio-title h2{font-size:23px}
   .studio .proof{position:static;max-width:380px}
   .studio .selection{grid-template-columns:1fr 1fr}
