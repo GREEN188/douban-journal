@@ -167,22 +167,6 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
   }
   const blue=pencil?pigment('#64b8e7'):ground;
   const lime=pencil?pigment('#a9cc16'):tint;
-  function saucer(x,y,d){
-    place(x,y,-.26,()=>{
-      c.scale(d/150,d/150);
-      c.beginPath();
-      for(let i=0;i<=144;i++){
-        const a=i*Math.PI/72,r=70+2.7*Math.sin(a*10);
-        c.lineTo(Math.cos(a)*r,Math.sin(a)*r);
-      }
-      c.closePath();c.lineWidth=13;c.strokeStyle=accent;c.stroke();c.clip();
-      checks(-85,-85,7,7,25,0,'#78bfd7',tint);
-      for(const [radius,color,w] of [[54,pen,2.4],[37,accent,6]]){
-        c.beginPath();c.arc(0,0,radius,0,Math.PI*2);c.strokeStyle=color;c.lineWidth=w;c.stroke();
-      }
-      spark(-17,-20,38,white);
-    });
-  }
   function paper(x,y,w,d,color){
     c.save();c.shadowColor='#241c2036';c.shadowOffsetX=2;c.shadowOffsetY=6;c.shadowBlur=12;
     rect(x,y,w,d,color);c.restore();
@@ -337,8 +321,7 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
       type('我的'+subject+'手账',0,0,pencil?71:86,bold,700,pencil?ink:accent,pencil?423:523);
       if(!pencil)path('M4 64 Q134 57 374 62 L510 60 M327 69 Q394 70 464 65',pen,3);
     });
-    if(ceramic)saucer(964,sq?100:122,sq?115:145);
-    else if(!pencil)checks(912,sq?49:76,4,3,26,-.054,accent);
+    if(!ceramic&&!pencil)checks(912,sq?49:76,4,3,26,-.054,accent);
     if(!names.length)return;
     const width=928/counts.length;
     counts.forEach(({label,count,unit},i)=>{
