@@ -106,8 +106,14 @@ const printColors=[
   {label:'海盐蓝',ground:'#bad8fc',accent:'#126b72',ink:'#112e4b',marker:'#214cb2',paper:'#f8fcff',tint:'#8aebd0'},
   {label:'桃粉',ground:'#f2cec4',accent:'#aa3749',ink:'#3d2532',marker:'#ac4531',paper:'#fffdf5',tint:'#ffe490'}
 ];
-function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,highlights,heading,folio},layout,colors){
-  const c=canvas.getContext('2d'),h=canvas.height,sq=h===1080,collage=layout==='journal';
+function wallRow({topic,height,lines,cols},index){
+  const top=topic?311:185;
+  return (top+Math.floor(index/cols)*(height-57-top)/lines)/height;
+}
+function drawPrint(canvas,data,layout,colors){
+  const {year,counts,months,names,stars,tags,demo,partial,highlights,heading,folio}=data;
+  const c=canvas.getContext('2d'),scale=canvas.width/1080,h=canvas.height/scale,sq=h===1080,collage=layout==='journal';
+  c.save();c.scale(scale,scale);
   const {ground,accent,ink,marker,paper:white,tint,pen}=colors;
   const ceramic=colors.finish==='porcelain',pencil=colors.finish==='pencil';
   const hand='"JasonHandwriting2","Zhupipi Hand","LXGW WenKai GB","Kaiti SC",cursive';
@@ -235,7 +241,8 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     if(r.image){
       const scale=Math.min(w/r.image.naturalWidth,d/r.image.naturalHeight);
       const width=r.image.naturalWidth*scale,height=r.image.naturalHeight*scale;
-      c.drawImage(r.image,x+(w-width)/2,y+(d-height)/2,width,height);
+      const left=layout==='wall'?x:x+(w-width)/2;
+      c.drawImage(r.image,left,y+(d-height)/2,width,height);
     }else{
       // An illustrated bookplate rather than a cropped or unverified edition.
       const chars=Array.from(r.title);
@@ -267,6 +274,7 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     }
     const tile=document.createElement('canvas');tile.width=p.width;tile.height=p.height;
     tile.getContext('2d').putImageData(p,0,0);
+    if(layout==='wall')c.globalAlpha=.38;
     rect(0,0,1080,h,c.createPattern(tile,'repeat'));
   }
   function chart(top,bottom,color,background){
@@ -485,6 +493,76 @@ function drawPrint(canvas,{year,counts,months,names,stars,tags,demo,partial,high
     type(folio?'PAGE  '+folio:'VOL. '+year+'   /   01 – 12',53,h-38,26,mono,600,pencil?ink:pen?white:ground,437);
     type(mark||'A YEAR IN STORIES',1020,h-38,26,mono,600,pencil?ink:white,480,'right');
   }
-  if(collage)journal();else press();
+  function wall(){
+    const {k,metrics,topic,lead,detail,cols,lines}=data;
+    const english={book:'READING',movie:'CINEMA',music:'MUSIC'}[k];
+    const margin=46,span=1080-2*margin;
+    const accentInk=ceramic?marker:accent;
+    const quiet='#536567',rule='#40595540';
+    rect(0,0,1080,h,white);
+    rect(margin,42,4,17,accentInk);
+    type(year+'   /   '+english+' WALL',margin+15,51,16,mono,600,accentInk);
+    type(year,margin,109,52,serif,500,ink,134);
+    type(subject+'封面墙',194,109,45,serif,600,ink,302);
+    metrics.forEach(([value,label],i)=>{
+      const cx=974-(metrics.length-1-i)*120;
+      type(value,cx,76,37,serif,700,ink,110,'center');
+      type(label,cx,116,16,sans,500,quiet,114,'center');
+    });
+    rect(margin,154,span,1.3,rule);
+    if(topic){
+      type('年度关键词',margin,183,15,sans,500,quiet);
+      const width=Math.min(316,Math.max(150,Array.from(topic).length*62));
+      place(margin,249,-.02,()=>{
+        path('M0 9 q54 -5 '+width+' 0',pencil?lime:pigment(ground),8);
+        type(topic,0,-19,63,bold,600,accentInk,width+10);
+      });
+      const tx=margin+width+34;
+      type(lead,tx,205,27,serif,700,ink,1080-margin-tx);
+      type(detail,tx,245,20,sans,400,quiet,1080-margin-tx);
+      rect(margin,283,span,1.3,rule);
+    }
+    const y0=wallRow(data,0)*h,gap=cols>=6?16:22;
+    const w=(span-(cols-1)*gap)/cols,cell=(h-57-y0)/lines;
+    const meta=names.some(r=>r.date),font=Math.min(20,w*.122);
+    const textHeight=font*(meta?3.9:2.65)+13;
+    const artH=Math.min(cell-textHeight-13,w*1.48,530);
+    const artW=Math.min(w,artH*.8);
+    const offset=Math.max(0,(cell-artH-textHeight)/2);
+    names.forEach((r,i)=>{
+      const x=margin+(i%cols)*(w+gap),y=y0+Math.floor(i/cols)*cell+offset;
+      const left=x+(w-artW)/2;
+      c.save();c.shadowColor='#0d192327';c.shadowBlur=11;c.shadowOffsetY=4;
+      printArt(r,left,y,artW,artH,i);c.restore();
+      const labelY=y+artH+9;
+      const captionWidth=w-(left-x),tx=left;
+      if(meta)type(r.date,tx,labelY+font*.5,font*.87,mono,500,quiet,captionWidth);
+      const firstY=labelY+font*(meta?1.88:.65);
+      c.font='600 '+font+'px '+sans;
+      const chars=Array.from(r.title);
+      let cut=0;
+      while(cut<chars.length&&c.measureText(chars.slice(0,cut+1).join('')).width<=captionWidth)cut++;
+      if(cut===chars.length-1&&cut>2)cut--;
+      type(chars.slice(0,cut).join(''),tx,firstY,font,sans,600,ink,captionWidth);
+      if(cut<chars.length)type(chars.slice(cut).join(''),tx,firstY+font*1.24,font,sans,600,ink,captionWidth);
+    });
+    const free=cols*lines-names.length;
+    if(free>0&&free<cols){
+      const x=1080-margin-free*(w+gap)+gap,mid=h-57-cell*.55;
+      const room=1080-margin-x;
+      const end=names.at(-1).position===total;
+      const tail={book:'阅读',movie:'观影',music:'聆听'}[k];
+      const line=year+'   ·   '+(end?'完':'续');
+      const note='共 '+total+' '+counts[0].unit+(room>260&&end?'   /   明年继续'+tail:'');
+      type(line,x+room/2,mid-17,Math.min(35,room*.17),serif,500,accentInk,room,'center');
+      type(note,x+room/2,mid+23,17,sans,400,quiet,room,'center');
+    }
+    rect(margin,h-55,span,1.3,rule);
+    const coverage=data.rated&&data.rated!==total?'已评分 '+data.rated+' '+counts[0].unit:'';
+    type([mark||year+'   /   '+subject+'手账',coverage].filter(Boolean).join('   ·   '),margin,h-29,15,sans,500,quiet,570);
+    type('Nº '+pad(names[0].position)+' – '+pad(names.at(-1).position)+'     /     '+folio,1080-margin,h-29,15,mono,500,accentInk,430,'right');
+  }
+  if(layout==='wall')wall();else if(collage)journal();else press();
   grain();
+  c.restore();
 }

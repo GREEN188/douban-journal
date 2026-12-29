@@ -358,7 +358,7 @@ def collect(page, kinds, full=False, *, review_flags=False):
         known = {r["key"]: r for r in previous.get(kind, [])}
         for row in merged:
             prior = known.get(row["key"], {})
-            for key in ("creator", "work", "series", "part", "themes", "moods", "contrast", "viewpoint", "adaptation",
+            for key in ("cover", "creator", "work", "series", "part", "themes", "moods", "contrast", "viewpoint", "adaptation",
                         "era", "character", "knowledge", "motif", "reading"):
                 if prior.get(key) and not row.get(key):
                     row[key] = prior[key]

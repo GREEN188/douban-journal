@@ -73,6 +73,25 @@
 .segments button{flex:1;font-weight:600;border:0;min-height:41px;background:none;padding:5px;font-size:14px}
 .segments button:hover{background:#ffffffa8}
 .segments button[aria-pressed=true]{color:white;background:var(--pen)}
+.modes button:nth-child(2){flex:1.55}
+.wall-topic label{display:flex;align-items:center;gap:14px;margin:15px 0 4px}
+.wall-topic select{flex:1;min-width:0;font-size:14px;min-height:40px}
+.wall-panel .work-head{margin:8px 0}
+.wall-list{max-height:292px;overflow:auto;margin-top:8px;overscroll-behavior:contain}
+.wall-entry,.wall-name{display:flex;align-items:center;gap:10px}
+.wall-entry{border-top:1px dotted var(--rule)}
+.wall-name{flex:1;text-align:left;padding:6px 4px;border:none;min-height:52px;overflow-wrap:anywhere}
+.wall-name img{width:32px;height:44px;object-fit:contain;flex:none}
+.wall-name .icon{padding:7px;opacity:.5}
+.wall-name small{flex:none;font-family:Georgia,serif}
+.wall-proof .proof{max-height:calc(100vh - 212px);overflow:auto}
+.wall-proof .ticket{background:var(--paper)}
+.wall-proof .export-bar{gap:6px}
+@media(max-height:600px){.wall-proof .proof{max-height:none}}
+@media(max-width:700px){
+  .wall-proof .proof{max-height:none}
+  .modes button{padding-inline:2px}
+}
 #annual .swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:12px}
 #annual .swatches:not([data-layout="classic"]){grid-template-columns:repeat(4,1fr)}
 #annual .swatch{justify-content:flex-start;padding:4px;gap:6px;font-size:13px;min-height:38px;border-color:transparent}

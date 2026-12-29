@@ -87,6 +87,7 @@ class AutoTests(unittest.TestCase):
         previous = [movie("海岛", id="1", status="wish", minutes=89, runtimeSource="https://example.org/a"),
                     movie("夏夜"), movie("冬夜", work="winter"), movie("落叶")]
         done = movie("海岛", id="1", status="collect")
+        previous[0]["cover"] = "data:image/jpeg;base64,AABB"
         wishes = [movie("夏夜", id="2", status="wish"), movie("冬季", id="3", status="wish", work="winter")]
         with patch.object(start, "login", return_value=OWNER), patch.object(start, "identify", return_value=OWNER), \
                 patch.object(start, "previous_rows", return_value={"movie":previous}), \
@@ -94,6 +95,7 @@ class AutoTests(unittest.TestCase):
             rows = start.collect(None, ["movie"])[0]
         self.assertEqual([r["title"] for r in rows], ["海岛", "夏夜", "冬季", "落叶"])
         self.assertEqual(rows[0]["minutes"], 89)
+        self.assertEqual(rows[0]["cover"], previous[0]["cover"])
         self.assertEqual(rows[0]["runtimeSource"], "https://example.org/a")
 
     def test_joint_update_keeps_editorial_pool_but_refreshes_the_spread(self, _):
@@ -223,6 +225,70 @@ class AutoTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("JOURNAL_BROWSER_TEST") == "1", "optional offline Playwright test")
 class BrowserTests(unittest.TestCase):
+    def test_wall_groups_chronologically_and_exports_one_medium_offline(self):
+        import zipfile
+        from playwright.sync_api import sync_playwright, expect
+
+        base = dict(kind="book", title="飞行手册", date="2025-09", status="collect", tags=["虚构"], stars=5)
+        rows = [base, dict(base, title="云海", date="2025-01-06", cover="data:image/jpeg;base64,AAAA"),
+                dict(base, title="未读", status="wish"), dict(base, title="旧日", date="2024", tags=[])]
+        rows.extend(dict(base, title="动画"+str(i), kind="movie", stars=None) for i in range(31))
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page(viewport={"width":390,"height":820})
+            view.context.set_offline(True)
+            view.set_default_timeout(5000)
+            errors = []
+            view.on("pageerror", lambda err: errors.append(str(err)))
+            path = Path(tmp)/"annual.html"
+            path.write_text(start.build.annual(rows, ["book","movie"], [], True), encoding="utf-8")
+            view.goto(path.as_uri())
+
+            def click(label):
+                view.get_by_role("button", name=label, exact=True).click()
+
+            proof = view.locator(".proof-area")
+            entries = view.locator(".wall-name")
+            expect(proof).to_contain_text("仅统计数字")
+            click("年度封面墙")
+            expect(entries).to_have_count(2)
+            expect(entries.first).to_contain_text("云海")
+            expect(view.locator(".wall-panel")).to_contain_text("加载失败 1")
+            self.assertFalse(view.get_by_label("标记日期", exact=True).is_checked())
+            view.get_by_label("仅看缺图").check()
+            with view.expect_file_chooser() as chooser:
+                view.locator(".wall-list .cover-edit").first.click()
+            chooser.value.set_files(dict(name="art.png", mimeType="image/png",
+                                         buffer=view.screenshot(clip=dict(x=0,y=0,width=60,height=90))))
+            expect(entries).to_have_count(1)
+            expect(view.locator(".wall-panel")).to_contain_text("手动补图 1")
+            view.get_by_label("仅看缺图").uncheck()
+            view.get_by_label("年度关键词").select_option("")
+            click("观影墙")
+            expect(entries).to_have_count(31)
+            expect(proof).to_contain_text("共 2 页")
+            entries.last.click()
+            expect(view.locator(".pages [aria-pressed=true]")).to_contain_text("17–31")
+            click("朋友圈 1:1")
+            with view.expect_download() as download:
+                click("下载整套 ZIP")
+            with zipfile.ZipFile(download.value.path()) as archive:
+                self.assertEqual(archive.namelist(), ["01.png","02.png"])
+                for name in archive.namelist():
+                    self.assertEqual(archive.read(name)[16:24], (1620).to_bytes(4,"big")*2)
+            click("全年长图")
+            expect(proof).to_contain_text("共 1 页")
+            self.assertLessEqual(view.evaluate("document.documentElement.scrollWidth"), 390)
+            view.get_by_label("报告年份").select_option("2024")
+            expect(entries).to_have_count(1)
+            expect(entries.first).to_contain_text("旧日")
+            expect(view.get_by_label("年度关键词")).to_be_disabled()
+            click("制作分享海报")
+            expect(proof).to_contain_text("仅统计数字")
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_annual_lists_are_independent_and_cover_edits_are_local(self):
         from playwright.sync_api import sync_playwright, expect
 
