@@ -106,7 +106,67 @@ const printColors=[
   {label:'海盐蓝',ground:'#bad8fc',accent:'#126b72',ink:'#112e4b',marker:'#214cb2',paper:'#f8fcff',tint:'#8aebd0'},
   {label:'桃粉',ground:'#f2cec4',accent:'#aa3749',ink:'#3d2532',marker:'#ac4531',paper:'#fffdf5',tint:'#ffe490'}
 ];
-function wallRow({topic,height,lines,cols},index){
+// Pagination is shared by the preview, cover checker and offline ZIP export.
+function planWall(names,edition,size,focus,topic){
+  const compact=size==='square',long=size==='long',fixed=compact?1080:1440;
+  const limit=long?126:compact?21:28;
+  const pages=[];
+  function grid(group,hero=false){
+    const n=group.length;
+    const cols=hero?Math.min(n>12?7:6,Math.max(1,n)):n<=2?n:n<=6?3:n<=8?4:
+      n<=(compact?15:20)?5:n<=(compact?18:24)?6:7;
+    const lines=Math.ceil(n/cols);
+    const start=edition==='original'?(topic?370:244):hero?794:topic?279:199;
+    const height=long?Math.max(840,start+lines*Math.min(536,Math.ceil(1670/cols))):fixed;
+    return {cols,lines,height,names:group};
+  }
+  if(edition==='calendar'){
+    const capacity=long?21:compact?4:6;
+    const months=new Map();
+    for(const r of names){
+      if(!months.has(r.month))months.set(r.month,[]);
+      months.get(r.month).push(r);
+    }
+    let bands=[],units=0;
+    function flush(){
+      if(!units)return;
+      pages.push({bands,units,names:bands.flatMap(b=>b.entries),height:long?219+units*232:fixed});
+      bands=[];units=0;
+    }
+    for(const [month,entries] of months){
+      const rows=Math.ceil(entries.length/6);
+      if(units+rows>capacity)flush();
+      for(let i=0;i<rows;i+=capacity){
+        if(units===capacity)flush();
+        const lines=Math.min(capacity,rows-i);
+        bands.push({month,lines,entries:entries.slice(i*6,(i+lines)*6),continued:i>0});
+        units+=lines;
+      }
+    }
+    flush();
+    return pages;
+  }
+  let rest=names;
+  if(edition==='focus'){
+    const hero=names.find(r=>r.position===focus)||names[0];
+    const others=names.filter(r=>r!==hero);
+    const strip=others.length>=7?others.slice().sort((a,b)=>
+      Math.abs(a.position-hero.position)-Math.abs(b.position-hero.position)).slice(0,3)
+      .sort((a,b)=>a.position-b.position):[];
+    const cut=long?limit-1-strip.length:compact?6:others.length<=17?14:12;
+    const remaining=others.filter(r=>!strip.includes(r));
+    const shelf=remaining.slice(0,cut);
+    pages.push({...grid(shelf,true),hero,strip,names:[hero,...strip,...shelf]});
+    rest=remaining.slice(cut);
+  }
+  if(rest.length){
+    const perPage=Math.ceil(rest.length/Math.ceil(rest.length/limit));
+    for(let i=0;i<rest.length;i+=perPage)pages.push(grid(rest.slice(i,i+perPage)));
+  }
+  return pages;
+}
+function wallRow({topic,height,lines,cols,positions},index){
+  if(positions)return positions[index];
   const top=topic?311:185;
   return (top+Math.floor(index/cols)*(height-57-top)/lines)/height;
 }
@@ -114,6 +174,8 @@ function drawPrint(canvas,data,layout,colors){
   const {year,counts,months,names,stars,tags,demo,partial,highlights,heading,folio}=data;
   const c=canvas.getContext('2d'),scale=canvas.width/1080,h=canvas.height/scale,sq=h===1080,collage=layout==='journal';
   c.save();c.scale(scale,scale);
+  const editorial=layout==='wall'&&data.edition&&data.edition!=='original';
+  if(editorial)colors={ink:'#28231d',paper:'#f8f4e9',accent:'#953f29',marker:'#795a42',ground:'#eae0ce',tint:'#c7ab8c'};
   const {ground,accent,ink,marker,paper:white,tint,pen}=colors;
   const ceramic=colors.finish==='porcelain',pencil=colors.finish==='pencil';
   const hand='"JasonHandwriting2","Zhupipi Hand","LXGW WenKai GB","Kaiti SC",cursive';
@@ -562,7 +624,127 @@ function drawPrint(canvas,data,layout,colors){
     type([mark||year+'   /   '+subject+'手账',coverage].filter(Boolean).join('   ·   '),margin,h-29,15,sans,500,quiet,570);
     type('Nº '+pad(names[0].position)+' – '+pad(names.at(-1).position)+'     /     '+folio,1080-margin,h-29,15,mono,500,accentInk,430,'right');
   }
-  if(layout==='wall')wall();else if(collage)journal();else press();
+  function magazine(){
+    const {k,metrics,topic,lead,hero,strip,bands,cols,lines,units}=data;
+    const left=56,right=1024,span=right-left,quiet='#73685b',rule='#bcb19f';
+    const unit=k==='both'?'项':counts[0].unit,what=k==='both'?'书影':subject;
+    const caption=hero?'手册':bands?'月历':'封面墙';
+    const divider=(y,x=left,end=right,color=rule)=>rect(x,y,end-x,1.3,color);
+    const stats=metrics.map(([v,label],i)=>i?v+' '+label:barText);
+    const smallStats=k==='both'?barText:stats.slice(0,2).join('     /     ');
+    const note=stats.slice(2).join('     /     ');
+    rect(0,0,1080,h,white);
+    c.imageSmoothingQuality='high';
+    type(year,left,68,36,serif,400,ink,97);
+    type(what+caption,164,68,33,serif,500,ink,336);
+    type(hero?'年度特写     /     '+smallStats:bands?data.period+'     /     '+smallStats:
+      stats.join('     /     '),right,69,18,sans,400,quiet,543,'right');
+    divider(111,left,right,ink);
+    let y=131;
+    if(topic&&!hero&&!bands){
+      type('年度关键词',left,156,17,sans,400,quiet);
+      type(topic,166,156,25,serif,600,accent,198);
+      type(lead+'，共 '+data.relatedCount+' '+unit+'。',right,156,20,serif,400,ink,632,'right');
+      divider(199);y=217;
+    }
+    // Store the actual vertical anchors, including irregular month bands, for list navigation.
+    const positions=new Map();
+    function art(r,x,top,w,d){
+      positions.set(r,top/h);
+      const ratio=r.image?r.image.naturalWidth/r.image.naturalHeight:.7;
+      const width=Math.min(w,d*ratio),height=Math.min(d,w/ratio);
+      const xx=x+(w-width)/2,yy=top+d-height;
+      c.save();c.shadowColor='#34240f32';c.shadowBlur=9;c.shadowOffsetY=4;
+      printArt(r,xx,yy,width,height);c.restore();
+      c.strokeStyle='#32210d24';c.lineWidth=.8;c.strokeRect(xx,yy,width,height);
+    }
+    function tile(r,x,top,w,d,fs,center){
+      const meta=[!center&&pad(r.position),r.date].filter(Boolean).join('   /   ');
+      const gap=meta?fs*1.36:0;
+      const ah=Math.min(d-gap-fs*2.6-16,w*1.5,510);
+      const bottom=top+(d-gap-fs*2.6-16+ah)/2;
+      art(r,x,bottom-ah,w,ah);
+      const tx=center?x+w/2:x,align=center?'center':'left';
+      if(meta)type(meta,tx,bottom+fs*.97,fs*.84,mono,400,quiet,w,align);
+      const chars=Array.from(r.title);
+      c.font='500 '+fs+'px '+sans;
+      let cut=0;
+      while(cut<chars.length&&c.measureText(chars.slice(0,cut+1).join('')).width<=w)cut++;
+      if(cut===chars.length-1&&cut>2)cut--;
+      const lineY=bottom+gap+fs*.99;
+      type(chars.slice(0,cut).join(''),tx,lineY,fs,sans,500,ink,w,align);
+      if(cut<chars.length)type(chars.slice(cut).join(''),tx,lineY+fs*1.22,fs,sans,500,ink,w,align);
+    }
+    if(hero){
+      const end=lines?(sq?601:722):h-113;
+      const x=512,room=right-x,mid=(y+end)/2;
+      art(hero,left,y+23,405,end-y-55);
+      const base=mid-(strip.length?169:96);
+      type(hero.title,x,base,32,serif,600,ink,room);
+      type([hero.date,hero.category||'年度选页'].filter(Boolean).join('     /     '),
+        x,base+55,18,sans,500,accent,room);
+      divider(base+96,x);
+      type(data.focusLine,x,base+135,20,serif,400,ink,room);
+      type({book:'如果只重读一页，你会翻到哪里？',movie:'闭上眼，最先浮现的是哪一幕？',
+        music:'哪一段旋律，你还会哼起？'}[k],x,base+171,20,serif,400,ink,room);
+      if(strip.length){
+        type('相邻记录',x,base+269,17,serif,500,quiet);
+        const start=x+115;
+        if(k==='movie'){
+          rect(start,base+210,376,125,ink);
+          for(let j=0;j<24;j++)for(const offset of [215,324])rect(start+9+j*15.2,base+offset,8,6,white);
+        }
+        strip.forEach((r,i)=>{
+          const tx=start+66+122*i;
+          art(r,tx-55,base+227,110,90);
+          type(r.title,tx,base+352,14,sans,500,ink,115,'center');
+          if(r.date)type(r.date,tx,base+374,13,mono,400,quiet,115,'center');
+        });
+      }
+      if(lines){
+        divider(end,left,right,ink);
+        type({movie:'银幕回放',book:'书页回放',music:'唱片回放'}[k],left,end+37,22,serif,500);
+        type(topic?'年度关键词   /   '+topic:'',right,end+37,17,sans,400,accent,500,'right');
+      }
+      y=end+72;
+    }
+    if(bands){
+      const cell=Math.min(480,(h-75-y)/units);
+      y+=(h-75-y-cell*units)/2;
+      const cn=['未注明','一月','二月','三月','四月','五月','六月','七月','八月','九月','十月','十一月','十二月'];
+      for(const band of bands){
+        const {month,entries,continued}=band;
+        if(band!==bands[0])divider(y);
+        type(cn[month]+(continued?' · 续':''),left,y+43,25,serif,600,accent,135);
+        let line=0;
+        for(const t of counts){
+          const n=entries.filter(r=>r.kind===t.kind).length;
+          if(n)type(t.label+' '+n+' '+t.unit,left,y+81+32*line++,16,sans,400,quiet,130);
+        }
+        const step=Math.min(834/Math.min(6,entries.length),cell*.6+20),w=step-20;
+        entries.forEach((r,i)=>tile(r,210+i%6*step,y+12+Math.floor(i/6)*cell,w,cell-14,15,true));
+        if(entries.at(-1)===names.at(-1)&&((entries.length-1)%6+1)*step<718)
+          type(data.last?'Fin.':'Suite',right-9,y+cell*(band.lines-.5),24,'Georgia,serif',400,accent,92,'right');
+        y+=cell*band.lines;
+      }
+    }else if(lines){
+      const grid=hero?names.slice(1+strip.length):names;
+      const gap=cols>5?18:24,w=(span-gap*(cols-1))/cols,cell=(h-65-y)/lines;
+      const fs=Math.min(18,w*.126);
+      grid.forEach((r,i)=>tile(r,left+i%cols*(w+gap),y+Math.floor(i/cols)*cell,w,cell,fs,!!hero));
+      if(!hero&&grid.length%cols){
+        const x=left+(grid.length%cols)*(w+gap);
+        type(data.last?'Fin.':'Suite',(x+right)/2,h-65-cell*.51,26,serif,400,accent,right-x,'center');
+      }
+    }
+    data.positions=names.map(r=>positions.get(r));
+    divider(h-60);
+    const rated=data.rated&&data.rated!==total?'已评分 '+data.rated+' '+unit:'';
+    const footer=[mark,(hero||bands)&&note,rated,bands&&topic?'年度关键词   /   '+topic:''].filter(Boolean);
+    type(footer.join('    ·    ')||what+'年鉴',left,h-32,16,sans,400,quiet,739);
+    type('年末特刊     /     '+folio,right,h-32,16,serif,400,ink,211,'right');
+  }
+  if(editorial)magazine();else if(layout==='wall')wall();else if(collage)journal();else press();
   grain();
   c.restore();
 }

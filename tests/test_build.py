@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -228,6 +230,37 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(data["items"], [dict(title=title, kind="book", tags=[], stars=0, date="2023-05-10")])
         for value in ("MyWish", "NoDate", "MyComment", "PrivateAuthor", "PrivateImage"):
             self.assertNotIn(value, page)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node for offline canvas layout tests")
+    def test_wall_layouts_keep_every_record_once(self):
+        script = (build.ASSETS / "ticket.js").read_text(encoding="utf-8")
+        subprocess.run(["node", "-"], check=True, input=script + """
+const assert=require('node:assert/strict');
+for(const size of ['portrait','square','long']){
+  for(const n of [1,2,6,7,8,13,17,21,24,29,39,126,133,259]){
+    const names=Array.from({length:n},(_,i)=>({position:i+1,month:i===0?0:i<n-2?3:12}));
+    for(const layout of ['index','focus','calendar','original']){
+      const pages=planWall(names,layout,size,n,true);
+      const actual=pages.flatMap(page=>page.names);
+      assert.deepEqual(actual.slice().sort((a,b)=>a.position-b.position),names);
+      if(layout==='focus')assert.equal(actual[0],names.at(-1));
+      else assert.deepEqual(actual,names);
+      if(layout==='calendar'){
+        assert.equal(pages[0].bands[0].month,0);
+        for(const page of pages){
+          assert.ok(page.units<={portrait:6,square:4,long:21}[size]);
+          for(const band of page.bands)assert.ok(band.entries.every(r=>r.month===band.month));
+        }
+      }
+      for(const page of pages){
+        assert.ok(page.names.length>0);
+        assert.ok(page.height>0&&page.height<6000);
+        if(size!=='long')assert.equal(page.height,size==='square'?1080:1440);
+      }
+    }
+  }
+}
+""", text=True, timeout=10)
 
     def test_annual_year_selection(self):
         rows = build.demo()
