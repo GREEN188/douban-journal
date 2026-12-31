@@ -212,6 +212,8 @@ function drawChart(){
     return column;
   }));
   timeline.replaceChildren(plot,tag('按标记年份统计'));
+  const current=plot.querySelector('[aria-pressed=true]');
+  if(current)plot.scrollLeft=current.offsetLeft-(plot.clientWidth-current.offsetWidth)/2;
   for(const k of kinds){
     const n=completed.filter(r=>r.kind===k&&!r.date).length;
     if(n)timeline.append(button(labels[k][0]+'未标日期 '+n,()=>openIndex(k,'collect','undated'),'text','arrow-up-right'));
@@ -719,10 +721,10 @@ function render(keepDuet=false){
 document.documentElement.style.setProperty('--n',kinds.length);
 document.body.className='k'+kinds.length;
 const shortcuts=box('actions',button('作品索引',()=>openIndex(kinds[0],''),'primary','search'));
-if(data.rows.some(r=>r.status==='collect'&&r.date)){
-  const annual=el('a','report-link','年度报告');
-  annual.href='annual.html';shortcuts.prepend(annual);
-}
+const annual=el('a','report-link','年度报告');
+annual.href='annual.html';
+if(data.rows.some(r=>r.status==='collect'&&r.date))shortcuts.prepend(annual);
+shortcuts.prepend(journalTheme(annual));
 const mast=el('header','',el('h1','',kinds.length===3?'书影音手账':'我的豆瓣手账'),
   el('em','',data.demo?'Fictional demo':'My journal'),shortcuts);
 years.firstChild.querySelector('small').append(...kinds.map(k=>el('span',k,labels[k][1])));

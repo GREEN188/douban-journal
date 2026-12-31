@@ -39,6 +39,7 @@ const palettes={
 };
 let ticketColor=Object.keys(palettes)[0],printColor=printColors[0];
 let edition='index';
+let albumLayout='spring';
 const yearMenu=selector('报告年份',years.map(y=>[y,y+' 年']),v=>{
   const mode=social.querySelector('.modes [aria-pressed="true"]')?.dataset.value;
   const wallKind=social.querySelector('.wall-media [aria-pressed="true"]')?.dataset.value;
@@ -62,7 +63,7 @@ const openWall=action('年度封面墙','book-open',()=>{
 });
 const journalLink=node('a','report-link','手账总览');
 journalLink.href='private.html';
-const topbar=div('report-bar',node('small','',journalLink,demo?' · 虚构演示数据 · 私人年度报告':' · 私人年度报告'),yearMenu,
+const topbar=div('report-bar',node('small','',journalLink,demo?' · 虚构演示数据 · 私人年度报告':' · 私人年度报告'),journalTheme(journalLink),yearMenu,
   action('打印年报','printer',()=>window.print()),openWall,vote,jump);
 main.append(topbar,reportView,social);
 function frequency(rows) {
@@ -193,7 +194,7 @@ function studio(year,rows){
   caption.setAttribute('aria-live','polite');
   const controls=div('settings'),media=div('option-row'),extras=div('option-row');
   const works=div('choices'),custom=div('selection'),paletteRow=div('swatches');
-  let layout='journal',square=false,chosen=[],highlights=false,version=0;
+  let layout='journal',singleLayout='journal',square=false,chosen=[],highlights=false,version=0;
   let album=false,wall=false,page=0,slides=[],packing=false;
   if(!ballots.has(year))ballots.set(year,new Map(kinds.map(k=>[k,{top:[],awards:[]}])));
   const groups=ballots.get(year);
@@ -203,7 +204,7 @@ function studio(year,rows){
     return kinds.filter(k=>selected.has(k)).flatMap(k=>{
       const {top,awards}=groups.get(k),label=labels[k][0];
       return [
-        {k,section:'top',entries:top,limit:5,heading:label+(top.length===10?'年度十佳':'年度精选')},
+        {k,section:'top',entries:top,limit:albumInks[albumLayout]?10:5,heading:label+(top.length===10?'年度十佳':'年度精选')},
         {k,section:'awards',entries:awards,limit:4,heading:label+'分类最爱'}
       ];
     });
@@ -212,7 +213,8 @@ function studio(year,rows){
     const link=node('a','');link.href=href;link.download=filename;link.click();
   }
   function fileBase(){
-    const color=wall&&edition!=='original'?edition:!wall&&layout==='classic'?ticketColor:printColor.label;
+    const color=wall&&edition!=='original'?edition:!wall&&layout==='classic'?ticketColor:
+      album&&albumInks[layout]?albumInks[layout].label:printColor.label;
     const ratio=wall?wallSize:canvas.height===1080?'1x1':'3x4';
     return ['douban',year,wall?wallKind+'-wall':layout,color,ratio,...(demo?['demo']:[])].join('-');
   }
@@ -257,11 +259,20 @@ function studio(year,rows){
   }
   const modes=segments('分享形式',[['single','单张海报'],['album','年度评选 · 多页'],['wall','封面墙']],v=>{
     album=v==='album';wall=v==='wall';page=0;
-    if(album&&layout==='classic')layout='journal';
+    layout=album?albumLayout:singleLayout;
+    if(album)refreshList();
     draw();
   });
   modes.classList.add('modes');
-  const styles=segments('版式',[['journal','手账拼贴'],['press','年度画刊'],['classic','经典票根']],v=>{
+  const styles=segments('版式',[...Object.entries(albumInks).map(([id,p])=>[id,p.label]),
+    ['journal','手账拼贴'],['press','年度画刊'],['classic','经典票根']],v=>{
+    if(album){
+      // Re-anchor on the same work when switching between five and ten entries per sheet.
+      const current=slides[page];
+      albumLayout=v;
+      if(current?.section)page=pageOf(groups.get(current.k)[current.section],current.names[0].rank-1);
+      refreshList();
+    }else singleLayout=v;
     layout=v;draw();
   });
   const ratios=segments('尺寸',[['portrait','小红书 3:4'],['square','朋友圈 1:1']],v=>{
@@ -698,7 +709,7 @@ function studio(year,rows){
     wallPanel.hidden=wallMedia.hidden=wallRatios.hidden=editions.hidden=!wall;
     proof.classList.toggle('wall-proof',wall);
     social.classList.toggle('magazine',wall&&edition!=='original');
-    paletteRow.hidden=wall&&edition!=='original';
+    paletteRow.hidden=wall?edition!=='original':!!albumInks[layout];
     if(wall){
       for(const el of [ratios,custom,works,picker,albumHeading])el.hidden=true;
       swatches(false);
@@ -717,8 +728,11 @@ function studio(year,rows){
     const tags=toggles.tags.checked?topics.slice(0,3).map(t=>t[0]):[];
     const incomplete=partial.some(k=>selected.has(k))||!!months&&scope.some(r=>r.date.length<7);
     for(const input of media.querySelectorAll('input'))input.disabled=selected.size===1&&input.checked;
-    for(const btn of styles.children)btn.setAttribute('aria-pressed',btn.dataset.value===layout);
-    styles.lastChild.hidden=album;
+    for(const btn of styles.children){
+      const value=btn.dataset.value;
+      btn.hidden=album?value==='classic':!!albumInks[value];
+      btn.setAttribute('aria-pressed',value===layout);
+    }
     for(const btn of ratios.children)btn.setAttribute('aria-pressed',btn.dataset.value===(square?'square':'portrait'));
     for(const choice of works.children)choice.hidden=!selected.has(choice.dataset.kind);
     toggles.tags.parentNode.hidden=!topics.length;toggles.months.parentNode.hidden=!hasMonths;

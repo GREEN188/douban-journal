@@ -620,7 +620,7 @@ def personal(rows, kinds, uncertain, is_demo, *, pairs=None, previous=None):
                    pairs=selected, alternatives=[p for p in pool if p not in selected],
                    icons={k:base64.b64encode(v.encode()).decode() for k,v in icons.items()})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
-    script = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("duets.js", "journal.js"))
+    script = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("theme.js", "duets.js", "journal.js"))
     return document("豆瓣手账 · 私人版",
                     '<main id="journal"></main><main id="library" hidden></main>'
                     '<noscript>请使用支持 JavaScript 的浏览器打开。</noscript>',
@@ -658,7 +658,7 @@ def annual(rows, kinds, uncertain, is_demo, year=None):
                           ("printer","download","book-open","film","music-2","chevron-down",
                            "chevron-left","chevron-right","star","refresh-cw","upload","check")})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
-    js = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("ticket.js","annual.js"))
+    js = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("theme.js","ticket.js","annual.js"))
     return document("书影音年度报告 · 私人版",
                     '<main id="annual"></main><noscript>请使用支持 JavaScript 的浏览器打开。</noscript>',
                     "'use strict';\nconst report="+data+";\n"+js, "annual.css")

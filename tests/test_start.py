@@ -376,6 +376,107 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_themes_and_ten_per_sheet_offline(self):
+        import zipfile
+        from playwright.sync_api import sync_playwright, expect
+
+        kinds = ["book", "movie"]
+        with TemporaryDirectory() as tmp, sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
+                                         chromium_sandbox=True)
+            view = browser.new_page()
+            view.context.set_offline(True)
+            view.set_default_timeout(5000)
+            errors = []
+            view.on("pageerror", lambda err: errors.append(str(err)))
+            cover = view.evaluate("""() => {
+                const c=document.createElement('canvas');c.width=120;c.height=180;
+                c.getContext('2d').fillRect(0,0,120,180);
+                return c.toDataURL();
+            }""")
+            rows = [start.build.normalize(dict(title=k+chr(65+i), status="collect", date="2025"), k)
+                    for k in kinds for i in range(10)]
+            for r in rows:
+                r["cover"] = cover
+            home = Path(tmp)/"private.html"
+            home.write_text(start.build.personal(rows, kinds, [], True), encoding="utf-8")
+            home.with_name("annual.html").write_text(start.build.annual(rows, kinds, [], True), encoding="utf-8")
+            view.goto(home.as_uri())
+            theme = view.get_by_label("手账配色")
+            expect(theme).to_have_value("lime")
+            for value in ("petal","sky","lime"):
+                theme.select_option(value)
+                expect(view.locator("html")).to_have_attribute("data-theme", value)
+            theme.select_option("petal")
+            view.reload()
+            expect(theme).to_have_value("petal")
+            view.get_by_text("年度报告", exact=True).click()
+            expect(theme).to_have_value("petal")
+            theme.select_option("sky")
+            view.get_by_text("手账总览", exact=True).click()
+            expect(theme).to_have_value("sky")
+            view.get_by_text("年度报告", exact=True).click()
+            def click(label):
+                view.get_by_role("button", name=label, exact=True).click()
+            pages = view.locator(".pages button")
+            click("年度评选")
+            for media in ("图书","影视"):
+                click(media)
+                for _ in range(10):
+                    view.locator(".nominee:enabled").first.click()
+            expect(pages).to_have_count(3)
+            click("手账拼贴")
+            expect(pages).to_have_count(5)
+            click("影视年度十佳 06–10")
+            click("春日画刊")
+            selected = view.locator(".pages [aria-pressed=true]")
+            expect(selected).to_have_text("影视年度十佳 01–10")
+            click("上移第 3 名")
+            expect(view.locator(".ballot-name").nth(1)).to_contain_text("movieC")
+            canvas = view.locator("canvas.ticket")
+            for name in ("春日画刊", "文艺年鉴"):
+                click(name)
+                for ratio, height in (("小红书 3:4",1440), ("朋友圈 1:1",1080)):
+                    click(ratio)
+                    expect(canvas).to_be_visible()
+                    # Probe the middle scanline of each of the three rows of black bookplates.
+                    widths = canvas.evaluate("""c=>{
+                        const ctx=c.getContext("2d");
+                        return [.315,.62,.845].map(f=>{
+                            const p=ctx.getImageData(0,c.height*f,c.width,1).data;
+                            const runs=[];let n=0;
+                            for(let i=0;i<p.length;i+=4){
+                                if(p[i]<20)n++;else if(n){runs.push(n);n=0}
+                            }
+                            return runs;
+                        });
+                    }""")
+                    self.assertEqual(list(map(len,widths)), [2,4,4])
+                    self.assertGreater(min(widths[0]), 1.45 * max(widths[1]+widths[2]))
+                    with view.expect_download() as archive:
+                        click("下载整套 ZIP")
+                    with zipfile.ZipFile(archive.value.path()) as pngs:
+                        self.assertEqual(pngs.namelist(), ["01.png","02.png","03.png"])
+                        self.assertEqual(int.from_bytes(pngs.read("03.png")[20:24],"big"), height)
+                        with view.expect_download() as png:
+                            click("下载 PNG")
+                        self.assertEqual(png.value.path().read_bytes(), pngs.read("03.png"))
+            click("图书年度十佳 01–10")
+            click("移除第 1 名")
+            expect(selected).to_have_text("图书年度精选 01–09")
+            click("分类最爱")
+            view.get_by_label("奖项名称").fill("年度新发现")
+            view.locator(".nominee:enabled").first.click()
+            click("年度画刊")
+            expect(selected).to_have_text("图书分类最爱 01")
+            click("文艺年鉴")
+            expect(selected).to_have_text("图书分类最爱 01")
+            for width in (320,390,740,930):
+                view.set_viewport_size(dict(width=width,height=820))
+                self.assertLessEqual(view.evaluate("document.documentElement.scrollWidth"),width)
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_annual_ballot_pages_and_png_archive(self):
         import zipfile
         from playwright.sync_api import sync_playwright
@@ -401,6 +502,7 @@ class BrowserTests(unittest.TestCase):
                 view.get_by_role("button", name=name, exact=True).click()
 
             click("年度评选")
+            click("手账拼贴")
             self.assertEqual(view.locator(".pages button").count(), 1)
             self.assertEqual(view.locator(".nominee").count(), 11)
             for i in range(10):

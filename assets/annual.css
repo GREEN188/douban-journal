@@ -1,48 +1,49 @@
-#annual{max-width:1100px;--ink:#1c307b;--pen:#2841ad;--leaf:#597530}
-#annual .book{--bar:var(--leaf);--mat:#eef4dc;--label:#405b1c}
-#annual .movie{--bar:var(--pen);--mat:#e9f0ff;--label:#20378c}
+#annual{max-width:1100px;--pen:var(--action);--leaf:var(--minor)}
+#annual .strip.book{background:var(--bookMat)}
+#annual .strip.movie{background:var(--movieMat)}
 #annual .music{--bar:#9890d7;--mat:#efecfe;--label:#484478}
 #annual :is(.report-bar,.banner,.tally,.subhead,.legend,.strip-head,.stars,.check,.option-row,.swatch),#annual .choices label{
   display:flex;align-items:center;gap:12px
 }
-#annual .report-bar{padding:16px 0;border-bottom:1px solid;gap:18px}
+#annual .report-bar{padding:16px 0;border-bottom:1px solid var(--keyline);gap:12px;flex-wrap:wrap}
 .report-bar>small{margin-right:auto}
 #annual .primary{margin:0;border:0;background:var(--pen)}
-#annual .primary:hover{background:#1c307b}
-#annual .banner{padding:30px 28px;gap:28px;background-image:linear-gradient(#94b3c530 1px,transparent 1px),linear-gradient(90deg,#94b3c530 1px,transparent 1px);background-size:22px 22px}
-.year-no{font:normal 96px/1 "Caveat Brush",Georgia,serif;color:var(--pen);text-shadow:3px 3px #abd8f1;transform:rotate(-2deg)}
+#annual .primary:hover{background:var(--ink)}
+#annual .banner{padding:30px 28px;gap:28px;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:22px 22px}
+.year-no{font:normal 96px/1 "Caveat Brush",Georgia,serif;color:var(--title);text-shadow:3px 3px var(--bookBg);transform:rotate(-2deg)}
 .banner h1{font-size:36px}
 .seal{margin-left:auto;padding:10px 16px;border:3px double;transform:rotate(4deg);font:600 20px/1.6 var(--serif);color:var(--leaf);text-align:center}
 .banner h1,.studio-title h2{color:var(--pen);font-family:"Zhupipi Hand","Kaiti SC",var(--serif)}
-#annual .banner em,#annual .studio-title em{color:var(--leaf)}
+#annual .banner em{color:var(--em)}
+#annual .studio-title em{color:var(--leaf)}
 .seal small{display:block;border-top:1px dashed;color:inherit;font:14px/1.75 Georgia,serif}
 .ribbon,.highlights{display:grid;grid-template-columns:repeat(var(--media),1fr)}
-.ribbon{border-block:1px solid}
+.ribbon{border-block:1px solid var(--keyline)}
 #annual .tally{padding:20px 22px;background:var(--mat);gap:8px;flex-wrap:wrap;font-weight:550}
 .tally .icon,.strip-head .icon{width:21px;height:21px}
-.tally b{font:normal 44px/1 Georgia,serif;margin-left:8px}
+.tally b{color:var(--label);font:normal 44px/1 Georgia,serif;margin-left:8px}
 .tally small{margin-left:auto;font-weight:400;color:var(--label)}
 .annual-spread{display:grid;grid-template-columns:2.1fr 1fr;gap:36px;margin-top:28px}
-#annual .subhead{border-bottom:1px solid;justify-content:space-between;min-height:50px;flex-wrap:wrap;gap:6px;padding:6px 0}
-.subhead h2{font-size:24px;background:linear-gradient(transparent 57%,#daedef 57% 90%,transparent 90%)}
-.genres .subhead h2{background:linear-gradient(transparent 57%,#dbeab9 57% 90%,transparent 90%)}
-.best .subhead h2{background:linear-gradient(transparent 57%,#cde4fc 57% 90%,transparent 90%)}
+#annual .subhead{border-bottom:1px solid var(--keyline);justify-content:space-between;min-height:50px;flex-wrap:wrap;gap:6px;padding:6px 0}
+.subhead h2{color:var(--title);font-size:24px;background:linear-gradient(transparent 57%,var(--bookmark) 57% 90%,transparent 90%)}
+.genres .subhead h2{background:linear-gradient(transparent 57%,var(--moviemark) 57% 90%,transparent 90%)}
+.best .subhead h2{background:linear-gradient(transparent 57%,var(--mark) 57% 90%,transparent 90%)}
 .key{font-size:13px;white-space:nowrap}
 .key:before{content:'';display:inline-block;width:10px;height:10px;margin-right:5px;background:var(--bar)}
 .monthplot{display:grid;grid-template-columns:repeat(12,1fr);padding-top:14px}
 .month-column{text-align:center}
-.stems{display:flex;align-items:end;justify-content:center;gap:2px;background:repeating-linear-gradient(to top,#b6c8d258 0 1px,transparent 1px 40px);border-bottom:1px solid #9aaeb6;height:196px;padding:26px 4px 0}
+.stems{display:flex;align-items:end;justify-content:center;gap:2px;background:repeating-linear-gradient(to top,color-mix(in srgb,var(--axis) 33%,transparent) 0 1px,transparent 1px 40px);border-bottom:1px solid var(--axis);height:196px;padding:26px 4px 0}
 .stems i{position:relative;width:25%;max-width:17px;background:var(--bar)}
 .stems b{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);font:600 12px/1.7 sans-serif;color:var(--label)}
 .month-column small{display:block;padding-top:5px}
-.rank{display:grid;grid-template-columns:34% 1fr 35px;align-items:center;gap:8px;height:47px;border-bottom:1px dotted #b5c9d0}
+.rank{display:grid;grid-template-columns:34% 1fr 35px;align-items:center;gap:8px;height:47px;border-bottom:1px dotted var(--axis)}
 .rank span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .rank b{text-align:right;font:19px Georgia,serif}
-.track{background:#f1f4f1}
-.track i{display:block;height:10px;background:var(--pen)}
-.rank:nth-of-type(odd) i{background:var(--leaf)}
+.track{background:color-mix(in srgb,var(--axis) 15%,var(--paper))}
+.track i{display:block;height:10px;background:var(--book)}
+.rank:nth-of-type(odd) i{background:var(--bar2)}
 .empty{padding-top:15px;color:var(--muted)}
-.insight{background:#f1f6e5;padding:10px 16px;margin:20px 0;border-left:3px solid var(--leaf)}
+.insight{background:var(--journal);padding:10px 16px;margin:20px 0;border-left:3px solid var(--action)}
 .highlights{gap:18px;margin-top:16px}
 .strip{padding:16px 20px;background-color:var(--mat);border-top:4px solid var(--bar);position:relative;display:flex;flex-direction:column}
 .strip-body,.strip-nav{display:flex;align-items:center;gap:18px}
@@ -69,7 +70,7 @@
 .proof{box-shadow:0 6px 24px #2137491c;margin-bottom:12px}
 .ticket{width:100%;height:auto;display:block}
 .settings h3{font-size:18px;border-bottom:1px solid var(--rule);padding-bottom:7px;margin-top:17px}
-.segments{display:flex;gap:4px;margin-bottom:10px;background:#edf2f2;border-radius:6px;padding:4px}
+.segments{display:flex;gap:4px;margin-bottom:10px;background:var(--selected);border-radius:6px;padding:4px}
 .segments button{flex:1;font-weight:600;border:0;min-height:41px;background:none;padding:5px;font-size:14px}
 .segments button:hover{background:#ffffffa8}
 .segments button[aria-pressed=true]{color:white;background:var(--pen)}
@@ -158,7 +159,7 @@
 .album-heading h3{margin:0;border:0;padding:0}
 .media-tabs{background:none;border-bottom:1px solid var(--rule);padding:0;border-radius:0}
 .media-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:0}
-.media-tabs button[aria-pressed=true]{background:#eff5de;color:#375418;box-shadow:inset 0 -3px var(--leaf)}
+.media-tabs button[aria-pressed=true]{background:var(--chip);color:var(--owner);box-shadow:inset 0 -3px var(--leaf)}
 .award-filters select,.award-filters input{flex:1;padding:7px;font-size:14px}
 .award-filters input{flex:1.4}
 .prize{width:100%;margin-top:8px;border-color:var(--leaf)}
@@ -168,7 +169,7 @@
 .nominee{border-bottom:1px dashed var(--rule);min-height:54px;padding-block:5px}
 .nominee img{width:30px;height:42px;object-fit:contain}
 .nominee .icon{padding:6px;opacity:.55}
-.nominee:enabled small:last-child{background:#edf4da;padding:4px 0;border-radius:4px;color:#385612;text-align:center}
+.nominee:enabled small:last-child{background:var(--chip);padding:4px 0;border-radius:4px;color:var(--owner);text-align:center}
 .nominee:enabled:hover small:last-child{background:var(--leaf);color:white}
 .nominee:focus-visible{outline-offset:-2px}
 .nominee span,.ballot-name span{flex:1;overflow-wrap:anywhere}
@@ -234,8 +235,9 @@
   #annual .strip-head,#annual .stars{flex-wrap:wrap;gap:5px}
 }
 @media(max-width:700px){
-  #annual .report-bar{flex-wrap:wrap;gap:8px;justify-content:space-between;padding:10px 0}
-  .report-bar>small{flex-basis:100%}
+  #annual .report-bar{gap:8px;justify-content:space-between;padding:10px 0}
+  .report-bar>small{flex:1 1 150px}
+  .report-bar .journal-theme{margin-left:auto}
   .report-bar :is(button,select){font-size:13px;padding:8px 6px;min-height:40px}
   .report-bar .icon{width:14px;height:14px}
   .banner h1{font-size:23px}
@@ -257,6 +259,14 @@
   #annual .filters input{flex:1}
   .strip{padding:12px 18px}
   .strip h3{margin:5px 0}
+}
+@media(max-width:560px){
+  #annual .report-bar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+  .report-bar>small{grid-column:1/-1}
+  .report-bar .journal-theme{margin-left:0}
+  .report-bar .journal-theme select{width:100%}
+  .report-bar button{justify-content:center;border:1px solid var(--rule)}
+  .settings .segments button{padding-inline:2px}
 }
 @media(max-width:380px){
   #annual .banner{gap:10px;padding-inline:0}
