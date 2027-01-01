@@ -617,8 +617,7 @@ function drawPrint(canvas,data,layout,colors){
       const cell=span/counts.length,band=(mid-start)*.73,base=(start+mid)/2;
       counts.forEach((item,i)=>{
         const x=left+i*cell,tx=x+cell/2;
-        rect(x+4,base-band/2,cell-8,band,spring?mediumInk(item.kind):'#f0ece3');
-        if(!spring)rect(x+4,base-band/2,cell-8,10,mediumInk(item.kind));
+        rect(x+4,base-band/2,cell-8,band,mediumInk(item.kind));
         type(item.count,tx,base-23,Math.min(band*.47,148),serif,400,ink,cell-40,'center');
         type(item.label+'   /   '+item.unit,tx,base+band*.28,26,sans,400,ink,cell-28,'center');
       });

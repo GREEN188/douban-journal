@@ -332,6 +332,17 @@ class BrowserTests(unittest.TestCase):
                 view.get_by_role("button", name=label, exact=True).click()
 
             click("年度评选")
+            click("文艺年鉴")
+            canvas = view.locator("canvas.ticket")
+            for ratio in ("朋友圈 1:1", "小红书 3:4"):
+                click(ratio)
+                expect(canvas).to_be_visible()
+                # With the monthly chart on, sample the top, middle and bottom beside each count.
+                for x, rgb in ((100, (199,223,236)), (600, (212,227,202))):
+                    samples = canvas.evaluate("""(c,x)=>[.20,.34,.48].map(f=>
+                        Array.from(c.getContext('2d').getImageData(x,c.height*f,1,1).data))""", x)
+                    for pixel in samples:
+                        self.assertTrue(all(abs(a-b)<10 for a,b in zip(pixel,rgb)), pixel)
             click("年度画刊")
             self.assertEqual(view.locator(".swatch").count(), 13)
             for color in ("彩铅浅格", "彩铅海湾", "彩铅杏橙"):
