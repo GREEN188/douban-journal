@@ -38,9 +38,10 @@ const nameOf=r=>r.status==='outside'?'清单外候选':labels[r.kind][1+['collec
 const allTags=r=>r.indexTags?[...r.tags,...r.indexTags]:r.tags;
 const tagNames=(items,read=r=>r.tags)=>[...new Set(items.flatMap(read))];
 const db=rows.filter(r=>r.status!=='outside');
-let year='',month='',topic='',more=false,backY=0,showFilters=false;
+let year='',month='',topic='',more=false,backY=0;
 let kind=kinds[0],status='',query='',filterTag='',sort='date',recordYear='',stars='';
-const preferences=Object.fromEntries(kinds.map(k=>[k,{topic:'',source:'',mood:'',minutes:'',offset:0}]));
+const freshFilters=()=>({topic:'',source:'',mood:'',minutes:'',style:'',rating:'',exclude:[],offset:0});
+const preferences=Object.fromEntries(kinds.map(k=>[k,{...freshFilters(),open:false}]));
 const totals=box('stats'),timeline=box(''),topics=box(''),recommend=box(''),recent=box(''),reviews=box('');
 const years=fold('历年足迹'),taste=fold('题材偏好','已完成'),tonight=fold(kinds.length===3?'今晚书影音':kinds.length===2?'今晚书影':'今晚推荐','Tonight’s picks');
 const period=fold('年度手记','',false);
@@ -173,6 +174,7 @@ function entry(row,showAllTags=false){
   return el('article','entry',box('row',tag(row.date||'未标日期'),el('span',row.kind,nameOf(row)),
     el('b','',workTitle(row)),tag(row.stars?'★ '+row.stars:'')),
     tag([row.creator,...tags].filter(Boolean).join(' / ')),
+    ...(showAllTags&&row.kind==='movie'?[filmRating(row)]:[]),
     ...(row.status==='collect'||reflections.has(row.key)?[reflection(row)]:[]),editor(row));
 }
 function list(items,n=5,showAllTags=false){
@@ -257,7 +259,7 @@ function drawTopics(){
 const moods={
   book:{轻松翻翻:['漫画','短篇小说','绘本','散文随笔'],走进内心:['心理学','心理治疗','哲学与思想'],
     换个世界:['科幻','奇幻','鬼怪','思想实验'],看看人生:['纪实与社会','女性处境','传记','亲情与家庭'],解个谜:['悬疑推理','推理','犯罪']},
-  movie:{轻松一点:['喜剧','歌舞'],温暖治愈:['家庭','亲情与家庭','成长'],想动脑:['思想实验','科幻','悬疑推理','悬疑'],慢下来:['纪录片','爱情']}
+  movie:filmFilters.moods
 };
 const general=new Set(['剧情','文学','电影','图书','小说','经典']);
 const traits=r=>[...new Set([...r.tags,...(r.themes||[])])].filter(t=>!general.has(t));
@@ -420,6 +422,11 @@ function selectTopic(value){
     p.offset=0;
   }
 }
+function filmRating(r){
+  const info=el('small','film-rating',filmFilters.label(r));
+  if(r.usRatingSource)info.append(' · ',external(r.usRatingSource,'分级来源'));
+  return info;
+}
 function picks(k){
   const p=preferences[k],medium=labels[k][0],all=rows.filter(r=>r.kind===k);
   const blocked=new Set(all.filter(r=>r.status!=='wish'&&r.status!=='outside').flatMap(identities));
@@ -428,6 +435,7 @@ function picks(k){
   const available=candidates.filter(r=>!p.source||r.status===p.source);
   const matches=available.filter(r=>(!p.topic||r.tags.includes(p.topic))
     &&(!p.minutes||(r.minutes&&r.minutes<=Number(p.minutes)))
+    &&(k!=='movie'||filmFilters.accepts(r,r.tags,p))
     &&(!p.mood||r.moods?.includes(p.mood)||moods[k][p.mood].some(t=>r.tags.includes(t))));
   const ranked=matches.map(r=>rank(r,p)).sort((a,b)=>Number(a.row.status==='outside')-Number(b.row.status==='outside')
     ||Number(!!b.row.reason)-Number(!!a.row.reason)
@@ -466,20 +474,68 @@ function picks(k){
     input.dataset.key=key;
     bar.append(labelled(label,input));
   };
-  if(k==='movie')field('minutes','最多时长',['90','120','150'].map(n=>[n,n+' 分钟']));
   if(moods[k])field('mood','心情',Object.keys(moods[k]).map(m=>[m,m]));
+  if(k==='movie')field('style','风格',filmFilters.styles.map(t=>[t,t]));
   field('topic','题材',[...new Set([...tagNames(all),p.topic])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh-CN')).map(t=>[t,t]));
+  if(k==='movie'){
+    field('minutes','最多时长',['90','120','150'].map(n=>[n,n+' 分钟']));
+    field('rating','美国分级',filmFilters.ratingOptions);
+  }
   field('source','来源',[['wish','来自'+labels[k][2]],['outside','清单外推荐']],'全部');
+  if(k==='movie'){
+    const omitted=box('omit',el('span','','不看'));
+    for(const t of filmFilters.exclusions){
+      const check=el('input','');
+      check.type='checkbox';check.checked=p.exclude.includes(t);
+      check.ariaLabel='不看'+t;
+      check.onchange=()=>{
+        p.exclude=check.checked?[...p.exclude,t]:p.exclude.filter(x=>x!==t);
+        p.offset=0;drawPicks(k);
+        recommend.querySelector('.movie .omit input[aria-label="不看'+t+'"]').focus({preventScroll:true});
+      };
+      omitted.append(el('label','',check,t));
+    }
+    bar.append(omitted);
+    const rated=available.filter(r=>filmFilters.ratingOf(r)).length;
+    bar.append(el('small','guide','美国分级 '+rated+' / '+available.length+' 部。PG 需家长判断。仅排除已标注的题材。 ',
+      external('https://www.filmratings.com/','分级说明')));
+  }
   const unit=labels[k][4];
   const stats=tag('共 '+choices.length+' '+unit+' · '+labels[k][2]+' '+inside.length+' '+unit+' · 清单外 '+outside.length+' '+unit);
-  const group=box('pick-list '+k,el('h3','',medium+(p.topic?' · '+p.topic:'')),bar,stats);
+  const n=more?3:1;
+  const tune=button('筛选',()=>{
+    p.open=!p.open;
+    group.classList.toggle('filtering',p.open);
+    tune.setAttribute('aria-expanded',p.open);
+  },'text','list-filter');
+  bar.id='filters-'+k;
+  tune.setAttribute('aria-controls',bar.id);
+  tune.setAttribute('aria-expanded',p.open);
+  const swap=button('换一组',()=>{
+    p.offset=(p.offset+n)%choices.length;
+    drawPicks(k);
+    recommend.querySelector('.pick-list.'+k+' .swap').focus({preventScroll:true});
+  },'text swap','refresh-cw');
+  swap.disabled=choices.length<=n;
+  const group=box('pick-list '+k+(p.open?' filtering':''),
+    box('pick-actions',el('h3','',medium),tune,swap),bar);
+  group.setAttribute('role','group');
   group.ariaLabel=medium+'推荐';
+  const values=[p.mood,p.style,p.topic,p.minutes&&p.minutes+' 分钟内',
+    filmFilters.ratingOptions.find(([key])=>key===p.rating)?.[1],
+    p.source==='wish'?labels[k][2]:p.source?'清单外':'',p.exclude.length?'不看'+p.exclude.join('、'):''].filter(Boolean);
+  if(values.length)group.append(box('focus-tags',tag(values.join(' / ')),button('清除筛选',()=>{
+    if(p.topic){topic='';drawTopics()}
+    Object.assign(p,freshFilters());drawPicks(k);
+    recommend.querySelector('.pick-list.'+k+' [aria-controls]').focus({preventScroll:true});
+  },'text')));
+  group.append(stats);
   if(!choices.length){
     const empty=p.source==='outside'&&!available.length?'还没有导入清单外候选。':
+      p.rating&&p.rating!=='unknown'&&!available.some(r=>filmFilters.ratingOf(r))?'当前来源暂无美国分级资料，未知分级不列入亲子候选。':
       p.minutes&&!available.some(r=>r.minutes)?'当前来源没有已知片长。':'没有符合全部条件的作品。';
     group.append(el('p','empty',empty));
   }
-  const n=more?3:1;
   if(choices.length<=n)p.offset=0;
   for(let i=0;i<Math.min(n,choices.length);i++){
     const choice=choices[(p.offset+i)%choices.length],r=choice.row,reason=reasonFor(choice,p);
@@ -488,6 +544,8 @@ function picks(k){
     if(k==='movie'){
       detail.replaceChildren(r.minutes?r.minutes+' 分钟':'片长未核对');
       if(r.minutes)detail.append(' · ',r.runtimeSource?external(r.runtimeSource,'片长来源'):'本机资料');
+      detail.append(filmRating(r));
+      if(p.mood&&!r.moods?.includes(p.mood))detail.append('心情依据：'+r.tags.filter(t=>moods.movie[p.mood].includes(t)).join('、'));
     }
     group.append(box('pick',box('mat '+k,coverFor(r)),box('copy',el('span',r.status,origin),
       el('h3','',workTitle(r)),detail,el('p','',reason),editor(r))));
@@ -495,42 +553,16 @@ function picks(k){
   if(k==='movie')group.append(el('small','runtime',available.filter(r=>r.minutes).length+' 部有片长资料，限时筛选排除未知片长。'));
   return group;
 }
-const tune=button('筛选',()=>{
-  showFilters=!showFilters;
-  tonight.open=true;
-  recommend.querySelector('.shelf').classList.toggle('filtering',showFilters);
-  tune.setAttribute('aria-expanded',showFilters);
-  tune.setAttribute('aria-pressed',showFilters);
-},'text','list-filter');
-const swap=button('换一组',()=>{
-  for(const p of Object.values(preferences))p.offset+=more?3:1;
-  drawPicks();
-},'text','refresh-cw');
-const focusTags=box('focus-tags');
-const pickActions=box('pick-actions',tune,swap);
 tonight.classList.add('tonight');
-tonight.firstChild.lastChild.before(pickActions);
 function drawPicks(changedKind){
-  tune.setAttribute('aria-expanded',showFilters);
-  tune.setAttribute('aria-pressed',showFilters);
-  focusTags.replaceChildren();
-  for(const k of kinds){
-    const p=preferences[k];
-    const values=[p.mood,p.topic,p.minutes&&p.minutes+' 分钟内',p.source==='wish'?labels[k][2]:p.source?'清单外':''].filter(Boolean);
-    if(values.length)focusTags.append(tag(labels[k][0]+' · '+values.join(' / ')));
-  }
-  if(focusTags.childElementCount)focusTags.append(button('清除筛选',()=>{
-    for(const p of Object.values(preferences))Object.assign(p,{mood:'',source:'',topic:'',minutes:'',offset:0});
-    topic='';drawTopics();drawPicks();
-  },'text'));
   if(changedKind){
     recommend.querySelector('.pick-list.'+changedKind).replaceWith(picks(changedKind));
     return;
   }
-  const shelf=box('shelf'+(showFilters?' filtering':''),...kinds.map(picks));
+  const shelf=box('shelf',...kinds.map(picks));
   const expand=button(more?'收起推荐':'展开更多',()=>{more=!more;drawPicks()},'text expand','chevron-down');
   expand.setAttribute('aria-expanded',more);
-  recommend.replaceChildren(focusTags,shelf,expand);
+  recommend.replaceChildren(shelf,expand);
 }
 const dual=fold('书影双拼','Double feature');
 const pairRows=new Map(rows.map(r=>[r.key,r]));

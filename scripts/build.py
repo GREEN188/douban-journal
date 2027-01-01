@@ -130,6 +130,12 @@ def normalize(row, kind, candidate=False):
         values = labels({"tags": row.get(key)})
         if values:
             item[key] = separate_topics({"tags": values})["tags"]
+    code = field(row, "usRating", "美国分级").upper()
+    if kind == "movie" and code in ("G", "PG", "PG-13", "R", "NC-17"):
+        item["usRating"] = code
+        source = field(row, "usRatingSource")
+        if re.fullmatch(r"https://[a-zA-Z0-9.-]+/[^\s?#\\]*", source) and urlsplit(source).hostname:
+            item["usRatingSource"] = source
     minutes = field(row, "minutes", "片长")
     if kind == "movie" and re.fullmatch(r"[1-9]\d{0,3}", minutes):
         item["minutes"] = int(minutes)
@@ -620,7 +626,7 @@ def personal(rows, kinds, uncertain, is_demo, *, pairs=None, previous=None):
                    pairs=selected, alternatives=[p for p in pool if p not in selected],
                    icons={k:base64.b64encode(v.encode()).decode() for k,v in icons.items()})
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
-    script = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("theme.js", "duets.js", "journal.js"))
+    script = "\n".join((ASSETS / name).read_text(encoding="utf-8") for name in ("theme.js", "duets.js", "film-filters.js", "journal.js"))
     return document("豆瓣手账 · 私人版",
                     '<main id="journal"></main><main id="library" hidden></main>'
                     '<noscript>请使用支持 JavaScript 的浏览器打开。</noscript>',

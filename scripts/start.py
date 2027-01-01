@@ -366,6 +366,10 @@ def collect(page, kinds, full=False, *, review_flags=False):
                 for key in ("reason", "pickOrder", "focusFor"):
                     if key in prior:
                         row[key] = prior[key]
+            if prior.get("usRating") and not row.get("usRating"):
+                row["usRating"] = prior["usRating"]
+                if prior.get("usRatingSource"):
+                    row["usRatingSource"] = prior["usRatingSource"]
             if prior.get("minutes"):
                 row.setdefault("minutes", prior["minutes"])
                 if row["minutes"] == prior["minutes"] and prior.get("runtimeSource"):

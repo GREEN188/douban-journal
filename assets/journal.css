@@ -94,7 +94,6 @@ main>.section+details>summary{background:transparent;--highlight:var(--mark)}
 .filters>*{max-width:100%;font-size:14px}
 .actions .text{padding-inline:10px}
 .shelf{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:24px}
-.pick-list>h3{display:flex;gap:12px;align-items:center;font-size:15px;margin-bottom:10px}
 .pick{display:grid;grid-template-columns:minmax(90px,36%) 1fr;align-items:start;gap:20px;margin-bottom:20px}
 .mat{background-color:var(--mat);background-image:radial-gradient(color-mix(in srgb,var(--label) 19%,transparent) .85px,transparent .85px);background-size:11px 11px;padding:13%}
 .cover{background:#f8faf5;aspect-ratio:2/3;display:flex;flex-direction:column;overflow:hidden;transform:rotate(-4deg);box-shadow:2px 4px 10px #21374940}
@@ -199,26 +198,31 @@ footer{margin-top:28px;padding-top:14px;border-top:3px double var(--keyline)}
 .rating-shelf{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:28px;padding:18px 4px}
 .rating{width:100%;border:none;border-bottom:1px dashed var(--rule)}
 .rating meter{accent-color:var(--action)}
-.section>.pick-actions{margin-left:auto}
 .pick-actions,.focus-tags{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.focus-tags:not(:empty){margin-top:10px}
-.pick-actions{margin-left:auto}
-.pick-actions+.icon{margin-left:0}
-.pick-actions button{background-color:transparent;padding-inline:4px}
-.pick-actions button[aria-pressed=true]{font-weight:650;color:var(--action)}
-.tonight>summary .icon:not(:last-child),.pick-actions img.icon{transform:none;margin:0}
+.focus-tags small{flex:1;overflow-wrap:anywhere;color:var(--label)}
+.focus-tags .text{font-size:13px}
+.pick-actions{margin-bottom:10px}
+.pick-actions h3{margin-right:auto;color:var(--label);font-size:18px;background:linear-gradient(transparent 58%,var(--mat) 58% 94%,transparent 94%)}
+.pick-actions button{padding-inline:7px;color:var(--label)}
+.pick-actions button[aria-expanded=true],.pick-actions button:enabled:hover{background:var(--mat)}
+.pick-actions button:disabled{opacity:.48;cursor:default}
+.pick-actions img.icon{transform:none;margin:0}
 main>.tonight>summary{padding-inline:5px}
 main>.tonight>summary strong{font-size:23px}
 .tonight>summary small{font:italic 20px Georgia,serif;color:var(--em)}
 .shelf{padding-top:18px;align-items:start;gap:32px}
-.pick-list>h3{color:var(--label)}
 .pick-list>small{display:block;margin:4px 0 8px;font-size:14px}
 .pick-controls{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:10px}
-.movie .pick-controls{grid-template-columns:repeat(4,1fr)}
 .music .pick-controls{grid-template-columns:repeat(2,1fr)}
 .pick-controls label{display:grid;gap:6px;font-size:14px}
 .pick-controls select{width:100%;height:40px;padding:4px 6px;background:var(--paper)}
-.shelf:not(.filtering) :is(.pick-controls,.runtime){display:none}
+.pick-list:not(.filtering) :is(.pick-controls,.runtime){display:none}
+.film-rating{display:block;margin:2px 0}
+.pick-controls :is(.omit,.guide){grid-column:1/-1}
+.pick-controls .omit{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;font-size:14px}
+.pick-controls .omit label{display:flex;align-items:center;gap:4px;min-height:32px;cursor:pointer}
+.omit input{accent-color:var(--movieLabel);margin:0;width:16px;height:16px}
+.pick-controls .guide a,.film-rating a{white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
 .pick{grid-template-columns:minmax(86px,32%) 1fr;gap:17px;border-bottom:1px dashed var(--rule);padding-bottom:22px;margin-bottom:20px}
 .pick:last-of-type{margin-bottom:6px}
 .pick .mat{padding:13%;background-color:var(--bookMat)}
@@ -251,7 +255,7 @@ main>.tonight>summary strong{font-size:23px}
 .lower .pair-copy{padding:12px 0 0}
 .lower .pair-story h3{font-size:24px}
 @media(min-width:941px){
-  .k2 .pick-list>h3,.k2 .shelf:not(.filtering) .pick-list>small{display:none}
+  .k2 .pick-list:not(.filtering)>small{display:none}
   .lower .pair-art{gap:4%;padding-inline:4%}
 }
 @media(max-width:1080px){
@@ -266,7 +270,8 @@ main>.tonight>summary strong{font-size:23px}
   .tonight>summary small{display:none}
   .pick-actions{gap:3px}
   .pick-actions .text{gap:3px;font-size:13px}
-  .pick-controls{grid-template-columns:repeat(3,1fr)}
+  .pick-actions .text,.pick-controls .omit label{min-height:40px}
+  .pick-controls select{font-size:16px}
   .lower .pair-copy{padding:0}
   .pick{gap:13px;grid-template-columns:minmax(76px,30%) 1fr}
   .copy h3{font-size:19px}

@@ -84,7 +84,8 @@ class AutoTests(unittest.TestCase):
         def movie(title, **fields):
             return start.build.normalize(dict(title=title) | fields, "movie", not fields.get("status"))
 
-        previous = [movie("海岛", id="1", status="wish", minutes=89, runtimeSource="https://example.org/a"),
+        previous = [movie("海岛", id="1", status="wish", minutes=89, runtimeSource="https://example.org/a",
+                          usRating="pg", usRatingSource="https://example.org/film"),
                     movie("夏夜"), movie("冬夜", work="winter"), movie("落叶")]
         done = movie("海岛", id="1", status="collect")
         previous[0]["cover"] = "data:image/jpeg;base64,AABB"
@@ -97,6 +98,10 @@ class AutoTests(unittest.TestCase):
         self.assertEqual(rows[0]["minutes"], 89)
         self.assertEqual(rows[0]["cover"], previous[0]["cover"])
         self.assertEqual(rows[0]["runtimeSource"], "https://example.org/a")
+        self.assertEqual(rows[0]["usRating"], "PG")
+        self.assertEqual(rows[0]["usRatingSource"], "https://example.org/film")
+        self.assertNotIn("usRating", movie("山丘", rating=5, usRating="TV-G"))
+        self.assertNotIn("usRatingSource", movie("水塘", usRating="G", usRatingSource="javascript:alert()"))
 
     def test_joint_update_keeps_editorial_pool_but_refreshes_the_spread(self, _):
         rows = start.build.demo()
@@ -810,6 +815,14 @@ class BrowserTests(unittest.TestCase):
             item("彼岸", id="21"), item("海岛", tags=["漫画"]), item("纸舟", outside=True),
             item("海底风", "movie", minutes=90, runtimeSource="https://example.org/film"),
             item("海上风", "movie", minutes=110), item("山谷", "movie"),
+            item("火山", "movie", tags=["动画","喜剧"], usRating="G"),
+            item("海星", "movie", tags=["动画","喜剧"], usRating="PG"),
+            item("礁石", "movie", tags=["动画","喜剧","恐怖"], usRating="R"),
+            item("雨林", "movie", tags=["动画","喜剧","惊悚"], usRating="PG-13"),
+            item("雨点", "movie", tags=["动画","喜剧"], usRating="NC-17"),
+            item("晴空", "movie", tags=["动画","喜剧"]),
+            item("圆舞", "movie", tags=["歌舞"], usRating="PG"),
+            item("欢声", "movie", tags=["脱口秀"]),
         ]
         with TemporaryDirectory() as tmp, sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("JOURNAL_TEST_CHANNEL"), headless=True,
@@ -822,12 +835,14 @@ class BrowserTests(unittest.TestCase):
             path = Path(tmp)/"private.html"
             path.write_text(start.build.personal(rows, ["book", "movie"], [], True), encoding="utf-8")
             view.goto(path.as_uri())
-            view.get_by_role("button", name="筛选", exact=True).click()
             books, films = (view.locator(".pick-list."+key) for key in ("book", "movie"))
+            books.get_by_text("筛选", exact=True).click()
+            self.assertFalse(films.locator(".pick-controls").is_visible())
+            films.get_by_text("筛选", exact=True).click()
             self.assertEqual(books.locator("select").count(), 3)
-            self.assertEqual(films.locator("select").count(), 4)
+            self.assertEqual(films.locator("select").count(), 6)
             self.assertEqual(view.get_by_label("图书心情").locator("option").count(), 6)
-            self.assertEqual(view.get_by_label("影视心情").locator("option").count(), 5)
+            self.assertEqual(view.get_by_label("影视心情").locator("option").count(), 10)
             self.assertEqual(view.get_by_label("影视最多时长").locator("option").evaluate_all(
                 "nodes=>nodes.map(n=>n.value)"), ["", "90", "120", "150"])
             self.assertIn("共 3 本", books.inner_text())
@@ -835,6 +850,28 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(books.locator(".copy h3 a").count(), 1)
             books.get_by_text("标为已读").click()
             books.get_by_label("随笔").fill("书页上有风")
+            view.get_by_label("影视心情").select_option("搞笑")
+            self.assertIn("共 7 部", films.inner_text())
+            view.get_by_label("影视风格").select_option("喜剧")
+            self.assertIn("共 6 部", films.inner_text())
+            view.get_by_label("影视题材").select_option("动画")
+            view.get_by_label("不看惊悚").check()
+            view.get_by_label("不看恐怖").check()
+            self.assertIn("共 4 部", films.inner_text())
+            grade = view.get_by_label("影视美国分级")
+            grade.select_option("unknown")
+            self.assertEqual(films.locator(".pick h3").inner_text(), "晴空")
+            grade.select_option("family")
+            self.assertIn("共 2 部", films.inner_text())
+            current = films.locator(".pick h3").inner_text()
+            films.get_by_text("筛选", exact=True).click()
+            self.assertTrue(books.locator(".pick-controls").is_visible())
+            films.get_by_text("换一组", exact=True).click()
+            self.assertEqual({current, films.locator(".pick h3").inner_text()}, {"火山", "海星"})
+            films.get_by_text("清除筛选").click()
+            films.get_by_text("筛选", exact=True).click()
+            self.assertEqual(grade.input_value(), "")
+            self.assertFalse(view.get_by_label("不看惊悚").is_checked())
             view.get_by_label("影视最多时长").select_option("90")
             view.get_by_label("影视心情").select_option("想动脑")
             self.assertEqual(books.get_by_label("随笔").input_value(), "书页上有风")
@@ -844,12 +881,15 @@ class BrowserTests(unittest.TestCase):
             view.get_by_label("图书心情").select_option("换个世界")
             view.get_by_label("图书题材").select_option("科幻")
             self.assertIn("共 2 本", books.inner_text())
-            view.get_by_role("button", name="换一组", exact=True).click()
+            books.get_by_text("换一组", exact=True).click()
             self.assertEqual(books.locator(".pick h3").text_content(), "纸舟")
             self.assertEqual(films.locator(".pick h3").text_content(), "海底风")
             view.get_by_label("图书来源").select_option("wish")
             self.assertEqual(books.locator(".pick h3").text_content(), "彼岸")
             self.assertEqual(view.get_by_label("影视最多时长").input_value(), "90")
+            books.get_by_text("清除筛选").click()
+            self.assertEqual(view.get_by_label("影视心情").input_value(), "想动脑")
+            self.assertTrue(films.get_by_text("换一组", exact=True).is_disabled())
             for w in (320, 390, 980, 1230):
                 view.set_viewport_size(dict(width=w, height=850))
                 self.assertTrue(view.evaluate("document.documentElement.scrollWidth <= innerWidth"))
