@@ -19,6 +19,20 @@
   --movie:#b3cfa7;--movieBg:#d1e3c8;--movieLabel:#3b5f39;--moviewish:#e8efc3;--moviemark:#ccdfac;--movieMat:#e7efde;
   --selected:#e8f3f2;--chip:#d0e9dc;--owner:#275748;--extra:#f7dfbd;--journal:#e4f1ee;--pair:#e1eeeb;--bar2:#92cfd2;
 }
+:root[data-theme=island]{
+  --ink:#292421;--muted:#6b6159;--rule:#d5c7b5;--keyline:#67584d;--axis:#bcb0a1;
+  --paper:#fefaee;--action:#724b34;--title:#211d1c;--em:#885c3e;--minor:#835735;--grid:#89735e1c;
+  --book:#9fd5ee;--bookBg:#c6eaf8;--bookLabel:#274e60;--bookwish:#e4f2f4;--bookmark:#c6eaf8;--bookMat:#dff2f8;
+  --movie:#fed593;--movieBg:#fbe6b7;--movieLabel:#6a4325;--moviewish:#f7efdc;--moviemark:#fbe6b7;--movieMat:#faeccd;
+  --mark:#fed593;--selected:#f7efdc;--chip:#d6eef7;--owner:#27516a;--extra:#fbe6b7;--journal:#f7efdc;--pair:#f7efdc;--bar2:#fed593;
+}
+:root[data-theme=latte]{
+  --ink:#322e2a;--muted:#5c6162;--rule:#d9d5cb;--keyline:#8f867d;--axis:#bdbdbd;
+  --paper:#fffdf8;--action:#345c70;--title:#48382e;--em:#3e6579;--minor:#795038;--grid:#6093aa23;
+  --book:#d1ad8d;--bookBg:#eedfc9;--bookLabel:#654932;--bookwish:#f7efdc;--bookmark:#fbe6b7;--bookMat:#f5edde;
+  --movie:#8ac5df;--movieBg:#c6eaf8;--movieLabel:#2f5365;--moviewish:#e4f4f9;--moviemark:#c6eaf8;--movieMat:#dff3fa;
+  --mark:#c6eaf8;--selected:#e5f3f8;--chip:#d8eef5;--owner:#274f61;--extra:#fbe6b7;--journal:#f7efdc;--pair:#ebf5f7;--bar2:#89c7df;
+}
 :root{--mark:#f7df99;--serif:"Songti SC","STSong",Georgia,serif;--n:2}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -334,6 +348,16 @@ main>.tonight>summary strong{font-size:23px}
 .journal-theme{position:relative;display:inline-flex;align-items:center;flex:none}
 .journal-theme:before{content:"";position:absolute;left:9px;width:17px;height:17px;border-radius:50%;background:linear-gradient(135deg,var(--book) 50%,var(--movie) 50%);pointer-events:none}
 .journal-theme select,#annual .journal-theme select{padding:6px 6px 6px 31px;min-height:37px;font-size:14px;color:var(--ink);border-color:var(--axis)}
+[data-theme=island] :is(#journal,#annual) .primary:not(:hover){background:#302720}
+[data-theme=island] .journal-theme:before{background:linear-gradient(135deg,#addff3 50%,var(--movie) 50%)}
+[data-theme=island] .stats :is(.book,.movie) strong{color:var(--title)}
+[data-theme=island] .copy .outside{color:var(--movieLabel)}
+[data-theme=island] .editor>summary.mark{border-color:#d3c0af}
+[data-theme=latte] :is(#journal header,#annual .banner){background-color:#eff8f9}
+[data-theme=latte] .copy .outside{color:#684528}
+[data-theme=latte] :is(.pick-switch button[aria-pressed=true],.pick-actions button[aria-expanded=true]){background:var(--label);color:var(--paper)}
+[data-theme=latte] :is(.pick-switch button[aria-pressed=true],.pick-actions button[aria-expanded=true]) .icon{filter:invert(1)}
+[data-theme=latte] .editor>summary.mark{border-color:#adc2cc;color:var(--label,var(--action))}
 @media(max-width:560px){
   #journal header{gap:1px;padding-block:12px 8px}
   #journal header .actions{width:100%;margin:4px 0;gap:12px}

@@ -37,6 +37,9 @@ const palettes={
   '薄荷绿':{ink:'#164946',ground:'#8ec7b9',paper:'#fefff6',accent:'#1c736d',
     fills:{book:'#bce2d0',movie:'#ffda9f',music:'#b7d6ef'}}
 };
+for(const {label,ticket,ink,paper,marker,ground,tint} of printColors){
+  if(ticket)palettes[label]={ink,paper,ground:ticket,accent:marker,fills:{book:ground,movie:tint,music:'#d3c0af'}};
+}
 let ticketColor=Object.keys(palettes)[0],printColor=printColors[0];
 let edition='index';
 let albumLayout='spring';

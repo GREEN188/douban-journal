@@ -107,7 +107,9 @@ const printColors=[
   {label:'桃粉',ground:'#f2cec4',accent:'#aa3749',ink:'#3d2532',marker:'#ac4531',paper:'#fffdf5',tint:'#ffe490'},
   {label:'青柠蜜桃',finish:'spring',ground:'#c5d994',accent:'#53632c',ink:'#37392e',marker:'#97503c',paper:'#fdfaf5',tint:'#efb1a2'},
   {label:'花信奶黄',finish:'spring',ground:'#eba3af',accent:'#873443',ink:'#432f2f',marker:'#865220',paper:'#fffbf8',tint:'#f5d574'},
-  {label:'薄荷晴空',finish:'spring',ground:'#9bbfdb',accent:'#305577',ink:'#273f43',marker:'#3b5f39',paper:'#fafbf8',tint:'#b3cfa7'}
+  {label:'薄荷晴空',finish:'spring',ground:'#9bbfdb',accent:'#305577',ink:'#273f43',marker:'#3b5f39',paper:'#fafbf8',tint:'#b3cfa7'},
+  {label:'晴日小岛',finish:'spring',ground:'#c6eaf8',accent:'#274e60',ink:'#292421',marker:'#885c3e',paper:'#fefaee',tint:'#fbe6b7',ticket:'#9fd5ee'},
+  {label:'海盐拿铁',finish:'spring',ground:'#eedfc9',accent:'#654932',ink:'#322e2a',marker:'#2f5365',paper:'#fffdf8',tint:'#c6eaf8',ticket:'#d1ad8d'}
 ];
 // Fixed print inks are independent of the reader's on-screen palette.
 const albumInks={

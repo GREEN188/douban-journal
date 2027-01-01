@@ -188,7 +188,7 @@
 .shift img{transform:rotate(90deg)}
 @media(max-height:600px){.proof-area{position:static;max-width:460px}}
 @media(max-width:850px){
-  #annual .swatches:not([data-layout="classic"]){grid-template-columns:repeat(2,1fr)}
+  #annual .swatches,#annual .swatches:not([data-layout="classic"]){grid-template-columns:repeat(2,1fr)}
   .selection{grid-template-columns:1fr}
   .work-head button{padding:4px}
   .segments button{font-size:13px}

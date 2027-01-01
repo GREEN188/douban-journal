@@ -333,7 +333,7 @@ class BrowserTests(unittest.TestCase):
 
             click("年度评选")
             click("年度画刊")
-            self.assertEqual(view.locator(".swatch").count(), 11)
+            self.assertEqual(view.locator(".swatch").count(), 13)
             for color in ("彩铅浅格", "彩铅海湾", "彩铅杏橙"):
                 click(color)
                 self.assertTrue(view.locator(".ticket").evaluate("""canvas=>{
@@ -410,17 +410,20 @@ class BrowserTests(unittest.TestCase):
             view.goto(home.as_uri())
             theme = view.get_by_label("手账配色")
             expect(theme).to_have_value("lime")
-            for value in ("petal","sky","lime"):
+            for value in ("petal","sky","island","latte","lime"):
                 theme.select_option(value)
                 expect(view.locator("html")).to_have_attribute("data-theme", value)
-            theme.select_option("petal")
+            theme.select_option(label="晴日小岛")
             view.reload()
-            expect(theme).to_have_value("petal")
+            expect(theme).to_have_value("island")
+            expect(view.locator("body")).to_have_css("background-color", "rgb(254, 250, 238)")
             view.get_by_text("年度报告", exact=True).click()
-            expect(theme).to_have_value("petal")
-            theme.select_option("sky")
+            expect(theme).to_have_value("island")
+            theme.select_option(label="海盐拿铁")
             view.get_by_text("手账总览", exact=True).click()
-            expect(theme).to_have_value("sky")
+            expect(theme).to_have_value("latte")
+            expect(view.locator("body")).to_have_css("background-color", "rgb(255, 253, 248)")
+            theme.select_option("sky")
             view.get_by_text("年度报告", exact=True).click()
             def click(label):
                 view.get_by_role("button", name=label, exact=True).click()
@@ -444,7 +447,8 @@ class BrowserTests(unittest.TestCase):
                 click(name)
                 if name in ("手账拼贴", "年度画刊"):
                     for label, rgb in (("青柠蜜桃", (197,217,148)), ("花信奶黄", (235,163,175)),
-                                       ("薄荷晴空", (155,191,219))):
+                                       ("薄荷晴空", (155,191,219)), ("晴日小岛", (198,234,248)),
+                                       ("海盐拿铁", (238,223,201))):
                         click(label)
                         expect(view.locator(".swatch[aria-pressed=true]")).to_have_text(label)
                         expect(canvas).to_be_visible()
@@ -627,7 +631,8 @@ class BrowserTests(unittest.TestCase):
             self.assertFalse(art_present())
             click("精选五星")
             click("朋友圈 1:1")
-            for name in ("彩铅浅格", "手绘蓝绿", "水绿蓝", "青柠蜜桃", "花信奶黄", "薄荷晴空", "蓝瓷深绿"):
+            for name in ("彩铅浅格", "手绘蓝绿", "水绿蓝", "青柠蜜桃", "花信奶黄", "薄荷晴空",
+                         "晴日小岛", "海盐拿铁", "蓝瓷深绿"):
                 click(name)
                 self.assertTrue(art_present())
                 self.assertEqual(canvas.evaluate("c=>[c.width,c.height]"), [1080,1080])
@@ -644,6 +649,9 @@ class BrowserTests(unittest.TestCase):
             self.assertIn("4 个作品名", view.locator(".studio").inner_text())
             click("经典票根")
             self.assertEqual(canvas.evaluate("c=>c.height"), 1440)
+            for label, rgb in (("晴日小岛", [159,213,238]), ("海盐拿铁", [209,173,141])):
+                click(label)
+                self.assertEqual(canvas.evaluate("c=>Array.from(c.getContext('2d').getImageData(5,5,1,1).data)"), rgb+[255])
             click("杏桃粉")
             click("手账拼贴")
             self.assertEqual(view.locator(".swatch[aria-pressed=true]").inner_text(), "蓝瓷深绿")

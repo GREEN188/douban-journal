@@ -1,6 +1,7 @@
 // A local file can have its own storage area. Carry only the palette across the two reports.
 function journalTheme(link) {
-  const themes = [['lime','青柠蜜桃'],['petal','花信奶黄'],['sky','薄荷晴空']];
+  const themes = [['lime','青柠蜜桃'],['petal','花信奶黄'],['sky','薄荷晴空'],
+                  ['island','晴日小岛'],['latte','海盐拿铁']];
   const key = 'douban-theme:' + new URL('.', location.href).pathname;
   const control = document.createElement('label');
   control.className = 'journal-theme';
