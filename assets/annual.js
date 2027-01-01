@@ -204,7 +204,7 @@ function studio(year,rows){
     return kinds.filter(k=>selected.has(k)).flatMap(k=>{
       const {top,awards}=groups.get(k),label=labels[k][0];
       return [
-        {k,section:'top',entries:top,limit:albumInks[albumLayout]?10:5,heading:label+(top.length===10?'年度十佳':'年度精选')},
+        {k,section:'top',entries:top,limit:10,heading:label+(top.length===10?'年度十佳':'年度精选')},
         {k,section:'awards',entries:awards,limit:4,heading:label+'分类最爱'}
       ];
     });
@@ -213,7 +213,7 @@ function studio(year,rows){
     const link=node('a','');link.href=href;link.download=filename;link.click();
   }
   function fileBase(){
-    const color=wall&&edition!=='original'?edition:!wall&&layout==='classic'?ticketColor:
+    const color=wall?edition:layout==='classic'?ticketColor:
       album&&albumInks[layout]?albumInks[layout].label:printColor.label;
     const ratio=wall?wallSize:canvas.height===1080?'1x1':'3x4';
     return ['douban',year,wall?wallKind+'-wall':layout,color,ratio,...(demo?['demo']:[])].join('-');
@@ -266,20 +266,15 @@ function studio(year,rows){
   modes.classList.add('modes');
   const styles=segments('版式',[...Object.entries(albumInks).map(([id,p])=>[id,p.label]),
     ['journal','手账拼贴'],['press','年度画刊'],['classic','经典票根']],v=>{
-    if(album){
-      // Re-anchor on the same work when switching between five and ten entries per sheet.
-      const current=slides[page];
-      albumLayout=v;
-      if(current?.section)page=pageOf(groups.get(current.k)[current.section],current.names[0].rank-1);
-      refreshList();
-    }else singleLayout=v;
+    if(album)albumLayout=v;
+    else singleLayout=v;
     layout=v;draw();
   });
   const ratios=segments('尺寸',[['portrait','小红书 3:4'],['square','朋友圈 1:1']],v=>{
     square=v==='square';draw();
   });
   function swatches(ticket){
-    const style=wall?'wall':layout;
+    const style=layout;
     if(paletteRow.dataset.layout!==style){
       const options=ticket?Object.entries(palettes).map(([label,p])=>({label,ground:p.ground})):printColors;
       paletteRow.dataset.layout=style;
@@ -287,7 +282,8 @@ function studio(year,rows){
       for(const color of options){
         const {label,ground,accent,marker}=color;
         const sample=node('button','swatch',label);
-        const [a,b]=color.finish==='pencil'?[color.tint,ground]:[color.pen&&!color.finish?marker:ground,accent];
+        const [a,b]=color.finish==='spring'?[ground,color.tint]:color.finish==='pencil'?[color.tint,ground]:
+          [color.pen&&!color.finish?marker:ground,accent];
         sample.style.setProperty('--color',ticket?ground:'linear-gradient(135deg,'+a+' 50%,'+b+' 50%)');
         sample.onclick=()=>{if(ticket)ticketColor=label;else printColor=color;draw()};
         paletteRow.append(sample);
@@ -571,7 +567,7 @@ function studio(year,rows){
     btn.prepend(icon(glyph[btn.dataset.value]));
     btn.disabled=!count(rows,btn.dataset.value);
   }
-  const editions=segments('封面墙版式',[['index','封面目录'],['focus','单作特写'],['calendar','书影月历'],['original','原版']],v=>{
+  const editions=segments('封面墙版式',[['index','封面目录'],['focus','单作特写'],['calendar','书影月历']],v=>{
     edition=v;page=0;preview.scrollTop=0;wallList.scrollTop=0;
     if(wallKind==='both'&&edition!=='calendar')wallKind='book';
     draw();
@@ -651,7 +647,7 @@ function studio(year,rows){
       name.title='预览 · '+r.title;
       name.onclick=()=>{
         turn(destination());
-        const rowY=wallRow(slides[page],slot)*canvas.clientHeight;
+        const rowY=slides[page].positions[slot]*canvas.clientHeight;
         preview.scrollTop=rowY;
         if(preview.clientHeight>innerHeight)window.scrollBy(0,canvas.getBoundingClientRect().top+rowY);
         else preview.scrollIntoView({block:'nearest'});
@@ -669,12 +665,9 @@ function studio(year,rows){
         [rated.filter(r=>r.stars===5).length,'五星作品']);
     }
     const related=topic?records.filter(r=>r.tags.includes(topic)):[];
-    const also=frequency(related).find(([t])=>t!==topic);
     const first=related[0],last=related.at(-1);
     const lead=first&&first!==last&&first.date!==last.date&&short(first)!==short(last)
       ?'从《'+short(first)+'》到《'+short(last)+'》':first?'《'+short(first)+'》':'';
-    const detail='这一年'+verb+'的 '+records.length+' '+unit+'里，有 '+related.length+' '+unit+'属于「'+topic+'」'+
-      (also?'，其中 '+also[1]+' '+unit+'也与「'+also[0]+'」有关':'')+'。';
     const counts=scope.map(kind=>({kind,count:count(records,kind),unit:labels[kind][4],label:labels[kind][1]}));
     const focusLine=focus&&featured.tags.includes(topic)
       ?'今年'+verb+' '+related.length+' '+unit+'「'+topic+'」作品。'
@@ -686,7 +679,7 @@ function studio(year,rows){
       const a=sheet.names[0],b=sheet.names.at(-1);
       const period=a.month===b.month?(a.month?a.month+' 月':'月份未注明'):
         a.month?a.month+' 至 '+b.month+' 月':'含未注明月份';
-      slides.push({...sheet,year,k,metrics,topic,lead,detail,edition,period,focusLine,
+      slides.push({...sheet,year,k,metrics,topic,lead,period,focusLine,
         relatedCount:related.length,folio,demo,last:i===length-1,
         rated:ratings.firstChild.checked?rated.length:0,partial:scope.some(t=>partial.includes(t)),
         counts,stars:null,tags:[]});
@@ -708,11 +701,10 @@ function studio(year,rows){
     for(const el of [styles,rangeTitle,media,extras,subhead])el.hidden=wall;
     wallPanel.hidden=wallMedia.hidden=wallRatios.hidden=editions.hidden=!wall;
     proof.classList.toggle('wall-proof',wall);
-    social.classList.toggle('magazine',wall&&edition!=='original');
-    paletteRow.hidden=wall?edition!=='original':!!albumInks[layout];
+    social.classList.toggle('magazine',wall);
+    paletteRow.hidden=wall||!!albumInks[layout];
     if(wall){
       for(const el of [ratios,custom,works,picker,albumHeading])el.hidden=true;
-      swatches(false);
       await drawWall(request);return;
     }
     preview.scrollTop=0;

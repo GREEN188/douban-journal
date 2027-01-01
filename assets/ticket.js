@@ -104,7 +104,10 @@ const printColors=[
   {label:'手绘蓝绿',pen:'#c94435',ground:'#dbeab9',accent:'#2841ad',ink:'#1c307b',marker:'#597530',paper:'#fffef7',tint:'#abd8f1'},
   {label:'水绿蓝',ground:'#a2ebd9',accent:'#1d52ad',ink:'#122e55',marker:'#087b74',paper:'#f8fffc',tint:'#bad8fc'},
   {label:'海盐蓝',ground:'#bad8fc',accent:'#126b72',ink:'#112e4b',marker:'#214cb2',paper:'#f8fcff',tint:'#8aebd0'},
-  {label:'桃粉',ground:'#f2cec4',accent:'#aa3749',ink:'#3d2532',marker:'#ac4531',paper:'#fffdf5',tint:'#ffe490'}
+  {label:'桃粉',ground:'#f2cec4',accent:'#aa3749',ink:'#3d2532',marker:'#ac4531',paper:'#fffdf5',tint:'#ffe490'},
+  {label:'青柠蜜桃',finish:'spring',ground:'#c5d994',accent:'#53632c',ink:'#37392e',marker:'#97503c',paper:'#fdfaf5',tint:'#efb1a2'},
+  {label:'花信奶黄',finish:'spring',ground:'#eba3af',accent:'#873443',ink:'#432f2f',marker:'#865220',paper:'#fffbf8',tint:'#f5d574'},
+  {label:'薄荷晴空',finish:'spring',ground:'#9bbfdb',accent:'#305577',ink:'#273f43',marker:'#3b5f39',paper:'#fafbf8',tint:'#b3cfa7'}
 ];
 // Fixed print inks are independent of the reader's on-screen palette.
 const albumInks={
@@ -123,7 +126,7 @@ function planWall(names,edition,size,focus,topic){
     const cols=hero?Math.min(n>12?7:6,Math.max(1,n)):n<=2?n:n<=6?3:n<=8?4:
       n<=(compact?15:20)?5:n<=(compact?18:24)?6:7;
     const lines=Math.ceil(n/cols);
-    const start=edition==='original'?(topic?370:244):hero?794:topic?279:199;
+    const start=hero?794:topic?279:199;
     const height=long?Math.max(840,start+lines*Math.min(536,Math.ceil(1670/cols))):fixed;
     return {cols,lines,height,names:group};
   }
@@ -172,21 +175,17 @@ function planWall(names,edition,size,focus,topic){
   }
   return pages;
 }
-function wallRow({topic,height,lines,cols,positions},index){
-  if(positions)return positions[index];
-  const top=topic?311:185;
-  return (top+Math.floor(index/cols)*(height-57-top)/lines)/height;
-}
 function drawPrint(canvas,data,layout,colors){
   const {year,counts,months,names,stars,tags,demo,partial,highlights,heading,folio}=data;
   const c=canvas.getContext('2d'),scale=canvas.width/1080,h=canvas.height/scale,sq=h===1080,collage=layout==='journal';
   c.save();c.scale(scale,scale);
-  const editorial=layout==='wall'&&data.edition&&data.edition!=='original';
+  const editorial=layout==='wall';
   const issue=albumInks[layout];
   if(issue)colors=issue;
   if(editorial)colors={ink:'#28231d',paper:'#f8f4e9',accent:'#953f29',marker:'#795a42',ground:'#eae0ce',tint:'#c7ab8c'};
   const {ground,accent,ink,marker,paper:white,tint,pen}=colors;
   const ceramic=colors.finish==='porcelain',pencil=colors.finish==='pencil';
+  const pastel=colors.finish==='spring';
   const hand='"JasonHandwriting2","Zhupipi Hand","LXGW WenKai GB","Kaiti SC",cursive';
   const bold='"Zhupipi Hand","JasonHandwriting2","LXGW WenKai GB","Kaiti SC",sans-serif';
   const brush='"Caveat Brush","Bradley Hand",cursive';
@@ -437,9 +436,10 @@ function drawPrint(canvas,data,layout,colors){
       });
     });
   }
-  // Two rows of prints; room for award names outside the cover, even in square format.
+  // Category awards keep their own space for the full prize name above the artwork.
   function albumArt(top,bottom){
-    const n=names.length,cols=n===5?3:Math.min(n,2),rows=Math.ceil(n/cols);
+    if(data.section==='top')return selectionGrid(top,bottom);
+    const n=names.length,cols=Math.min(n,2),rows=Math.ceil(n/cols);
     const cell=(bottom-top)/rows;
     names.forEach((r,i)=>{
       const row=Math.floor(i/cols),slots=Math.min(n-row*cols,cols);
@@ -454,12 +454,12 @@ function drawPrint(canvas,data,layout,colors){
           rect(-w/2,top,w,d,'#f5f4eb');
         }else rect(-w/2-10,top-5,w+20,d+10,ink);
         printArt(r,-w/2,top,w,d,r.rank-1);
-        const label=r.prize||'No. '+pad(r.rank);
-        const strip=r.prize?width*.91:128;
-        if(collage||pencil)tape(0,top-28,-.02,strip,pencil?(i%2?lime:blue):ground);
-        else rect(-strip/2,top-47,strip,38,ground);
-        const labelSize=r.prize?Math.min(32,Math.floor((strip-14)/Array.from(label).length)):32;
-        type(label,0,top-28,labelSize,r.prize?font:mono,700,ink,strip-14,'center');
+        const label=r.prize,strip=width*.91;
+        const ribbon=pastel&&i%2?tint:ground;
+        if(collage||pencil)tape(0,top-28,-.02,strip,pencil?(i%2?lime:blue):ribbon);
+        else rect(-strip/2,top-47,strip,38,ribbon);
+        const labelSize=Math.min(32,Math.floor((strip-14)/Array.from(label).length));
+        type(label,0,top-28,labelSize,font,700,ink,strip-14,'center');
         type(r.title,0,d/2+33,Math.min(42,width*.108),font,700,ink,width-12,'center');
       });
     });
@@ -487,9 +487,9 @@ function drawPrint(canvas,data,layout,colors){
       });
       place(379,sq?89:120,.012,()=>{
         type(headline,0,0,86,bold,700,ink,550);
-        path('M4 66 Q205 55 507 68 Q297 58 127 72',accent,4);
+        path('M4 66 Q205 55 507 68 Q297 58 127 72',pastel?tint:accent,pastel?10:4);
       });
-      spark(947,54,48,ground);
+      spark(947,54,48,pastel?tint:ground);
     }
     if(heading){
       albumArt(sq?175:225,h-122);
@@ -524,19 +524,21 @@ function drawPrint(canvas,data,layout,colors){
   }
   function press(){
     rect(0,0,1080,h,white);
-    const line=sq?160:190;
+    const ranked=data.section==='top';
+    const line=ranked?(sq?100:122):(sq?160:190);
     if(pencil){
       path('M0 0 H1080 V'+line+' Q570 '+(line-10)+' 0 '+line+' Z',ink,0,blue);
       path('M54 '+(line-20)+' q170 -13 322 -3 m-176 6 q90 -4 140 -1',accent,4);
-    }else rect(0,0,1080,line,accent);
-    type(year,52,line*.48,line*.8,serif,700,pencil?ink:pen?white:ground,375);
-    type(heading||'年度'+subject,1017,line*.37,54,serif,800,pencil?ink:white,403,'right');
-    type('THE ANNUAL ISSUE',1015,line*.73,23,mono,600,pencil?ink:pen?white:ground,375,'right');
-    const band=sq?68:80;
-    rect(52,line,976,band,pen?white:ground);
+    }else rect(0,0,1080,line,pastel?ground:accent);
+    const headlineInk=pencil||pastel?ink:pen?white:ground;
+    type(year,52,line*.48,line*.8,serif,700,headlineInk,375);
+    type(heading||'年度'+subject,1017,line*.37,54,serif,800,pencil||pastel?ink:white,403,'right');
+    type('THE ANNUAL ISSUE',1015,line*.73,23,mono,600,headlineInk,375,'right');
+    const band=ranked?54:(sq?68:80);
+    rect(52,line,976,band,pastel?tint:pen?white:ground);
     rect(52,line+band,976,3,ink);
-    type(heading?'个人评选':names.length?cap:'年终特刊',70,line+band/2,34,serif,800,pen?marker:ink,215);
-    type(names.length?barText:'全年合计  '+total+' 项',1004,line+band/2,34,sans,600,ink,695,'right');
+    type(heading?'个人评选':names.length?cap:'年终特刊',70,line+band/2,ranked?25:34,serif,800,pen?marker:ink,215);
+    type(names.length?barText:'全年合计  '+total+' 项',1004,line+band/2,ranked?25:34,sans,600,ink,695,'right');
     const base=h-(additional?157:95),end=base-(months?(sq?146:214):12);
     const top=line+band+18;
     if(heading)albumArt(top,end);
@@ -560,96 +562,40 @@ function drawPrint(canvas,data,layout,colors){
     if(months)chart(end+37,base-48,accent,ink);
     rect(52,base,976,3,ink);
     if(additional)type(additional,54,base+42,33,serif,600,ink,970);
-    rect(0,h-77,1080,77,pencil?lime:pen?marker:accent);
-    type(folio?'PAGE  '+folio:'VOL. '+year+'   /   01 – 12',53,h-38,26,mono,600,pencil?ink:pen?white:ground,437);
-    type(mark||'A YEAR IN STORIES',1020,h-38,26,mono,600,pencil?ink:white,480,'right');
-  }
-  function wall(){
-    const {k,metrics,topic,lead,detail,cols,lines}=data;
-    const english={book:'READING',movie:'CINEMA',music:'MUSIC'}[k];
-    const margin=46,span=1080-2*margin;
-    const accentInk=ceramic?marker:accent;
-    const quiet='#536567',rule='#40595540';
-    rect(0,0,1080,h,white);
-    rect(margin,42,4,17,accentInk);
-    type(year+'   /   '+english+' WALL',margin+15,51,16,mono,600,accentInk);
-    type(year,margin,109,52,serif,500,ink,134);
-    type(subject+'封面墙',194,109,45,serif,600,ink,302);
-    metrics.forEach(([value,label],i)=>{
-      const cx=974-(metrics.length-1-i)*120;
-      type(value,cx,76,37,serif,700,ink,110,'center');
-      type(label,cx,116,16,sans,500,quiet,114,'center');
-    });
-    rect(margin,154,span,1.3,rule);
-    if(topic){
-      type('年度关键词',margin,183,15,sans,500,quiet);
-      const width=Math.min(316,Math.max(150,Array.from(topic).length*62));
-      place(margin,249,-.02,()=>{
-        path('M0 9 q54 -5 '+width+' 0',pencil?lime:pigment(ground),8);
-        type(topic,0,-19,63,bold,600,accentInk,width+10);
-      });
-      const tx=margin+width+34;
-      type(lead,tx,205,27,serif,700,ink,1080-margin-tx);
-      type(detail,tx,245,20,sans,400,quiet,1080-margin-tx);
-      rect(margin,283,span,1.3,rule);
-    }
-    const y0=wallRow(data,0)*h,gap=cols>=6?16:22;
-    const w=(span-(cols-1)*gap)/cols,cell=(h-57-y0)/lines;
-    const meta=names.some(r=>r.date),font=Math.min(20,w*.122);
-    const textHeight=font*(meta?3.9:2.65)+13;
-    const artH=Math.min(cell-textHeight-13,w*1.48,530);
-    const artW=Math.min(w,artH*.8);
-    const offset=Math.max(0,(cell-artH-textHeight)/2);
-    names.forEach((r,i)=>{
-      const x=margin+(i%cols)*(w+gap),y=y0+Math.floor(i/cols)*cell+offset;
-      const left=x+(w-artW)/2;
-      c.save();c.shadowColor='#0d192327';c.shadowBlur=11;c.shadowOffsetY=4;
-      printArt(r,left,y,artW,artH,i);c.restore();
-      const labelY=y+artH+9;
-      const captionWidth=w-(left-x),tx=left;
-      if(meta)type(r.date,tx,labelY+font*.5,font*.87,mono,500,quiet,captionWidth);
-      const firstY=labelY+font*(meta?1.88:.65);
-      c.font='600 '+font+'px '+sans;
-      const chars=Array.from(r.title);
-      let cut=0;
-      while(cut<chars.length&&c.measureText(chars.slice(0,cut+1).join('')).width<=captionWidth)cut++;
-      if(cut===chars.length-1&&cut>2)cut--;
-      type(chars.slice(0,cut).join(''),tx,firstY,font,sans,600,ink,captionWidth);
-      if(cut<chars.length)type(chars.slice(cut).join(''),tx,firstY+font*1.24,font,sans,600,ink,captionWidth);
-    });
-    const free=cols*lines-names.length;
-    if(free>0&&free<cols){
-      const x=1080-margin-free*(w+gap)+gap,mid=h-57-cell*.55;
-      const room=1080-margin-x;
-      const end=names.at(-1).position===total;
-      const tail={book:'阅读',movie:'观影',music:'聆听'}[k];
-      const line=year+'   ·   '+(end?'完':'续');
-      const note='共 '+total+' '+counts[0].unit+(room>260&&end?'   /   明年继续'+tail:'');
-      type(line,x+room/2,mid-17,Math.min(35,room*.17),serif,500,accentInk,room,'center');
-      type(note,x+room/2,mid+23,17,sans,400,quiet,room,'center');
-    }
-    rect(margin,h-55,span,1.3,rule);
-    const coverage=data.rated&&data.rated!==total?'已评分 '+data.rated+' '+counts[0].unit:'';
-    type([mark||year+'   /   '+subject+'手账',coverage].filter(Boolean).join('   ·   '),margin,h-29,15,sans,500,quiet,570);
-    type('Nº '+pad(names[0].position)+' – '+pad(names.at(-1).position)+'     /     '+folio,1080-margin,h-29,15,mono,500,accentInk,430,'right');
+    rect(0,h-77,1080,77,pastel?ground:pencil?lime:pen?marker:accent);
+    type(folio?'PAGE  '+folio:'VOL. '+year+'   /   01 – 12',53,h-38,26,mono,600,headlineInk,437);
+    type(mark||'A YEAR IN STORIES',1020,h-38,26,mono,600,pencil||pastel?ink:white,480,'right');
   }
   function mountedArt(r,x,top,w,d){
     const ratio=r.image?r.image.naturalWidth/r.image.naturalHeight:.7;
     const width=Math.min(w,d*ratio),height=Math.min(d,w/ratio);
     const xx=x+(w-width)/2,yy=top+d-height;
+    if(collage||layout==='press'){
+      const tilt=collage?(r.rank%2?-.027:.024):0,frame=collage?6:4;
+      place(x+w/2,yy+height/2,tilt,()=>{
+        paper(-width/2-frame,-height/2-frame,width+frame*2,height+frame*2,collage?'#fff':ink);
+        printArt(r,-width/2,-height/2,width,height,r.rank-1);
+        if(collage)place(0,-height/2-6,-tilt,()=>{
+          c.scale(1,.32);
+          const ribbon=pastel&&r.rank%2===0?tint:ground;
+          tape(0,0,0,Math.min(r.rank<=2?118:64,width*.75),pencil?(r.rank%2?blue:lime):ribbon);
+        });
+      });
+      return;
+    }
     c.save();c.shadowColor='#34240f32';c.shadowBlur=9;c.shadowOffsetY=4;
     printArt(r,xx,yy,width,height);c.restore();
     c.strokeStyle='#32210d24';c.lineWidth=.8;c.strokeRect(xx,yy,width,height);
   }
+  const mediumInk=kind=>kind==='book'?ground:kind==='movie'?tint:issue.music;
   function annualIssue(){
     const spring=layout==='spring',left=55,right=1025,span=right-left;
     const {k,section}=data;
     const top=section==='top',awards=section==='awards';
-    const mat=kind=>kind==='book'?ground:kind==='movie'?tint:issue.music;
     const English={book:'BOOKS',movie:'CINEMA',music:'MUSIC'};
     const name={book:'图书',movie:'电影',music:'音乐'};
     const title=top?(names.length===10?'年度十佳':'年度精选')+name[k]:heading||'我的'+subject+'年报';
-    const start=sq?128:164,end=h-(sq?56:70),room=end-start;
+    const start=sq?128:164,end=h-(sq?56:70);
     const center=spring?540:left,alignment=spring?'center':'left';
     const rule=y=>rect(left,y,span,1.5,issue.rule);
     c.imageSmoothingQuality='high';
@@ -669,8 +615,8 @@ function drawPrint(canvas,data,layout,colors){
       const cell=span/counts.length,band=(mid-start)*.73,base=(start+mid)/2;
       counts.forEach((item,i)=>{
         const x=left+i*cell,tx=x+cell/2;
-        rect(x+4,base-band/2,cell-8,band,spring?mat(item.kind):'#f0ece3');
-        if(!spring)rect(x+4,base-band/2,cell-8,10,mat(item.kind));
+        rect(x+4,base-band/2,cell-8,band,spring?mediumInk(item.kind):'#f0ece3');
+        if(!spring)rect(x+4,base-band/2,cell-8,10,mediumInk(item.kind));
         type(item.count,tx,base-23,Math.min(band*.47,148),serif,400,ink,cell-40,'center');
         type(item.label+'   /   '+item.unit,tx,base+band*.28,26,sans,400,ink,cell-28,'center');
       });
@@ -681,12 +627,18 @@ function drawPrint(canvas,data,layout,colors){
       if(additional)type(additional,540,end-40,25,serif,500,ink,span,'center');
       return;
     }
+    selectionGrid(start,end);
+  }
+  // All four top lists use the same two featured slots and four-column rows.
+  function selectionGrid(start,end){
+    const top=data.section==='top',awards=!top,span=970,room=end-start;
+    c.imageSmoothingQuality='high';
     const rest=Math.max(0,names.length-2);
     const tiers=top?Math.ceil(rest/4):Math.ceil(names.length/2);
     const lead=top?room*[.84,.57,.46][tiers]:0;
     const y0=start+(top&&!rest?(room-lead)/2:0);
-    if(spring&&top)rect(left,y0,span,lead,mat(k));
-    if(!spring&&top&&rest)rule(y0+lead);
+    if(layout==='spring'&&top)rect(55,y0,span,lead,mediumInk(data.k));
+    if(layout==='yearbook'&&top&&rest)rect(55,y0+lead,span,1.5,issue.rule);
     function row(entries,y,depth,large){
       const maxWidth=large?span/2:awards?span/2:span/4;
       const cell=Math.min(span/entries.length,maxWidth,depth*1.08);
@@ -699,7 +651,7 @@ function drawPrint(canvas,data,layout,colors){
         mountedArt(r,x-w/2,bottom-height,w,height);
         if(awards)type(r.prize,x,bottom+29,24,serif,600,accent,cell-22,'center');
         const text=awards?r.title:pad(r.rank)+'   '+r.title;
-        type(text,x,bottom+(awards?62:large?34:26),large?29:22,serif,500,ink,cell-14,'center');
+        type(text,x,bottom+(awards?62:large?34:26),large?29:22,collage?bold:serif,500,ink,cell-14,'center');
       });
     }
     if(top)row(names.slice(0,2),y0,lead,true);
@@ -824,7 +776,7 @@ function drawPrint(canvas,data,layout,colors){
     type(footer.join('    ·    ')||what+'年鉴',left,h-32,16,sans,400,quiet,739);
     type('年末特刊     /     '+folio,right,h-32,16,serif,400,ink,211,'right');
   }
-  if(issue)annualIssue();else if(editorial)magazine();else if(layout==='wall')wall();else if(collage)journal();else press();
+  if(issue)annualIssue();else if(editorial)magazine();else if(collage)journal();else press();
   grain();
   c.restore();
 }

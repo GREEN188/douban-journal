@@ -98,7 +98,6 @@
 .magazine .segments button{font-weight:500}
 .magazine .media-tabs button[aria-pressed=true]{background:#fbf7ef;color:var(--leaf)}
 .magazine .wall-editions button[aria-pressed=true]{background:var(--leaf)}
-.magazine .wall-editions button:last-child{flex:.65}
 .magazine .wall-list{border-bottom:1px solid var(--rule)}
 .magazine .wall-name,.magazine .wall-topic{font-size:14px}
 .magazine .wall-entry{border-color:var(--rule)}

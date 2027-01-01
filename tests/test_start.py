@@ -252,6 +252,8 @@ class BrowserTests(unittest.TestCase):
             entries = view.locator(".wall-name")
             expect(proof).to_contain_text("仅统计数字")
             click("年度封面墙")
+            expect(view.locator(".wall-editions button")).to_have_text(["封面目录", "单作特写", "书影月历"])
+            expect(view.locator(".swatches")).to_be_hidden()
             expect(entries).to_have_count(2)
             expect(entries.first).to_contain_text("云海")
             expect(view.locator(".wall-panel")).to_contain_text("加载失败 1")
@@ -290,10 +292,9 @@ class BrowserTests(unittest.TestCase):
             expect(proof).to_contain_text("共 3 页")
             entries.last.click()
             expect(view.locator(".pages [aria-pressed=true]")).to_contain_text("03")
-            click("原版")
+            click("封面目录")
             expect(entries).to_have_count(2)
             expect(view.get_by_role("button", name="书影合刊")).to_be_hidden()
-            click("封面目录")
             self.assertLessEqual(view.evaluate("document.documentElement.scrollWidth"), 390)
             view.get_by_label("报告年份").select_option("2024")
             expect(entries).to_have_count(1)
@@ -327,7 +328,7 @@ class BrowserTests(unittest.TestCase):
 
             click("年度评选")
             click("年度画刊")
-            self.assertEqual(view.locator(".swatch").count(), 8)
+            self.assertEqual(view.locator(".swatch").count(), 11)
             for color in ("彩铅浅格", "彩铅海湾", "彩铅杏橙"):
                 click(color)
                 self.assertTrue(view.locator(".ticket").evaluate("""canvas=>{
@@ -344,8 +345,8 @@ class BrowserTests(unittest.TestCase):
                 view.get_by_label("奖项名称").fill("同名奖")
                 view.locator(".nominee:enabled").first.click()
                 self.assertEqual(view.locator(".nominee:enabled").count(), 0)
-            self.assertEqual(view.locator(".pages button").count(), 7)
-            click("图书年度十佳 06–10")
+            self.assertEqual(view.locator(".pages button").count(), 5)
+            click("图书年度十佳 01–10")
             self.assertEqual(view.locator(".ballot-row").count(), 10)
             self.assertIn("bookA", view.locator(".ballot").inner_text())
             click("下一页")
@@ -362,7 +363,7 @@ class BrowserTests(unittest.TestCase):
             self.assertIn("影视年度十佳", view.locator(".pages").inner_text())
             view.once("dialog", lambda dialog: dialog.accept())
             view.get_by_label("图书", exact=True).uncheck()
-            expect(view.locator(".pages button")).to_have_count(4)
+            expect(view.locator(".pages button")).to_have_count(3)
             self.assertNotIn("book", view.locator(".ballot").inner_text())
             self.assertIn("movieA", view.locator(".ballot").inner_text())
             for width in (320, 390, 931):
@@ -426,27 +427,41 @@ class BrowserTests(unittest.TestCase):
                     view.locator(".nominee:enabled").first.click()
             expect(pages).to_have_count(3)
             click("手账拼贴")
-            expect(pages).to_have_count(5)
-            click("影视年度十佳 06–10")
+            expect(pages).to_have_count(3)
+            click("影视年度十佳 01–10")
             click("春日画刊")
             selected = view.locator(".pages [aria-pressed=true]")
             expect(selected).to_have_text("影视年度十佳 01–10")
             click("上移第 3 名")
             expect(view.locator(".ballot-name").nth(1)).to_contain_text("movieC")
             canvas = view.locator("canvas.ticket")
-            for name in ("春日画刊", "文艺年鉴"):
+            for name in ("春日画刊", "文艺年鉴", "手账拼贴", "年度画刊"):
                 click(name)
+                if name in ("手账拼贴", "年度画刊"):
+                    for label, rgb in (("青柠蜜桃", (197,217,148)), ("花信奶黄", (235,163,175)),
+                                       ("薄荷晴空", (155,191,219))):
+                        click(label)
+                        expect(view.locator(".swatch[aria-pressed=true]")).to_have_text(label)
+                        expect(canvas).to_be_visible()
+                        pixel = canvas.evaluate("c=>Array.from(c.getContext('2d').getImageData(5,5,1,1).data)")
+                        self.assertTrue(all(abs(a-b)<15 for a,b in zip(pixel,rgb)))
+                    expect(theme).to_have_value("sky")
+                else:
+                    expect(view.locator(".swatches")).to_be_hidden()
+                expect(pages).to_have_count(3)
+                expect(selected).to_have_text("影视年度十佳 01–10")
+                expect(view.locator(".ballot-name").nth(1)).to_contain_text("movieC")
                 for ratio, height in (("小红书 3:4",1440), ("朋友圈 1:1",1080)):
                     click(ratio)
                     expect(canvas).to_be_visible()
-                    # Probe the middle scanline of each of the three rows of black bookplates.
+                    # Allow for the paper grain on black covers, but exclude colored frames.
                     widths = canvas.evaluate("""c=>{
                         const ctx=c.getContext("2d");
-                        return [.315,.62,.845].map(f=>{
+                        return [.38,.63,.8].map(f=>{
                             const p=ctx.getImageData(0,c.height*f,c.width,1).data;
                             const runs=[];let n=0;
                             for(let i=0;i<p.length;i+=4){
-                                if(p[i]<20)n++;else if(n){runs.push(n);n=0}
+                                if(Math.max(p[i],p[i+1],p[i+2])<40)n++;else if(n){runs.push(n);n=0}
                             }
                             return runs;
                         });
@@ -508,7 +523,7 @@ class BrowserTests(unittest.TestCase):
             for i in range(10):
                 view.locator(".nominee:enabled").first.click()
             self.assertEqual(view.locator(".nominee:enabled").count(), 0)
-            self.assertEqual(view.locator(".pages button").count(), 3)
+            self.assertEqual(view.locator(".pages button").count(), 2)
             click("上移第 6 名")
             self.assertIn("云朵F", view.locator(".ballot-row").nth(4).inner_text())
             click("分类最爱")
@@ -523,15 +538,15 @@ class BrowserTests(unittest.TestCase):
                 view.locator(".nominee").nth(i).click()
             click("朋友圈 1:1")
             click("预览整套")
-            self.assertEqual(view.locator(".pages button").count(), 5)
+            self.assertEqual(view.locator(".pages button").count(), 4)
             with view.expect_download() as download:
                 click("下载整套 ZIP")
             with zipfile.ZipFile(download.value.path()) as archive:
-                self.assertEqual(archive.namelist(), [f"{i:02}.png" for i in range(1,6)])
+                self.assertEqual(archive.namelist(), [f"{i:02}.png" for i in range(1,5)])
                 self.assertIsNone(archive.testzip())
                 for name in archive.namelist():
                     self.assertEqual(archive.read(name)[16:24], (1080).to_bytes(4,"big")*2)
-            for year, pages in (("2023",1), ("2024",5)):
+            for year, pages in (("2023",1), ("2024",4)):
                 view.get_by_label("报告年份").select_option(year)
                 self.assertEqual(view.locator(".pages button").count(), pages)
             click("移除第 1 名")
@@ -607,7 +622,7 @@ class BrowserTests(unittest.TestCase):
             self.assertFalse(art_present())
             click("精选五星")
             click("朋友圈 1:1")
-            for name in ("彩铅浅格", "手绘蓝绿", "水绿蓝", "蓝瓷深绿"):
+            for name in ("彩铅浅格", "手绘蓝绿", "水绿蓝", "青柠蜜桃", "花信奶黄", "薄荷晴空", "蓝瓷深绿"):
                 click(name)
                 self.assertTrue(art_present())
                 self.assertEqual(canvas.evaluate("c=>[c.width,c.height]"), [1080,1080])

@@ -239,7 +239,7 @@ const assert=require('node:assert/strict');
 for(const size of ['portrait','square','long']){
   for(const n of [1,2,6,7,8,13,17,21,24,29,39,126,133,259]){
     const names=Array.from({length:n},(_,i)=>({position:i+1,month:i===0?0:i<n-2?3:12}));
-    for(const layout of ['index','focus','calendar','original']){
+    for(const layout of ['index','focus','calendar']){
       const pages=planWall(names,layout,size,n,true);
       const actual=pages.flatMap(page=>page.names);
       assert.deepEqual(actual.slice().sort((a,b)=>a.position-b.position),names);
